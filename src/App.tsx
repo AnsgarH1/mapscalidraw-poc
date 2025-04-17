@@ -1,7 +1,6 @@
 import type { ViewState } from '@vis.gl/react-maplibre'
 import { Map } from '@vis.gl/react-maplibre'
-
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState, useMemo } from 'react'
 import ExcalidrawWrapper from './components/Excalidraw'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
@@ -32,16 +31,34 @@ function calculateNewMapView(currentMapView: MapView, newCanvasView: CanvasView)
 }
 
 function App() {
-  const [mapViewState, setMapViewState]
-    = useState<MapView>(initialMapViewState)
+  const [mapViewState, setMapViewState] = useState<MapView>(initialMapViewState)
   const canvasView = useRef<CanvasView>({ x: 0, y: 0, zoom: 1 })
 
   const handleCanvasChange = useCallback((newCanvasView: CanvasView) => {
     canvasView.current = newCanvasView
     const newMapViewState = calculateNewMapView(mapViewState, newCanvasView)
-
     setMapViewState(newMapViewState)
   }, [mapViewState])
+
+  const handleMapMove = useCallback((viewStateEvent: { viewState: MapView }) => {
+    setMapViewState(viewStateEvent.viewState)
+  }, [])
+
+  const mapStyle = useMemo(() => ({
+    width: '100%',
+    height: '100%'
+  }), [])
+
+  const debugInfo = useMemo(() => (
+    <div className="absolute bottom-0 right-0 bg-gray-50 opacity-70 z-40">
+      <p>
+        Canvas: x: {canvasView.current.x}, y: {canvasView.current.y}, zoom: {canvasView.current.zoom}
+      </p>
+      <p>
+        Map: lat: {mapViewState.latitude}, lon: {mapViewState.longitude}, zoom: {mapViewState.zoom}
+      </p>
+    </div>
+  ), [mapViewState])
 
   return (
     <div className="w-screen h-screen">
@@ -57,42 +74,16 @@ function App() {
           GitHub
         </a>
       </h1>
-      <div className="absolute top-0 left-0 w-full h-full  z-20">
+      <div className="absolute top-0 left-0 w-full h-full z-20">
         <MemoizedExcalidrawWrapper onCanvasChange={handleCanvasChange} />
       </div>
-      <div className="absolute bottom-0 right-0 bg-gray-50 opacity-70  z-40">
-        <p>
-          Canvas: x:
-          {' '}
-          {canvasView.current.x}
-          , y:
-          {' '}
-          {canvasView.current.y}
-          , zoom:
-          {' '}
-          {canvasView.current.zoom}
-        </p>
-        <p>
-          Map: lat:
-          {' '}
-          {mapViewState.latitude}
-          , lon:
-          {' '}
-          {mapViewState.longitude}
-          ,
-          zoom:
-          {' '}
-          {mapViewState.zoom}
-        </p>
-      </div>
-      <div className=" w-full h-full bg-blue-950 z-10 custom-styles">
+      {debugInfo}
+      <div className="w-full h-full bg-blue-950 z-10 custom-styles">
         <Map
           {...mapViewState}
           initialViewState={initialMapViewState}
-          onMove={(viewStateEvent) => {
-            setMapViewState(viewStateEvent.viewState)
-          }}
-          style={{ width: '100%', height: '100%' }}
+          onMove={handleMapMove}
+          style={mapStyle}
           mapStyle="https://tiles.openfreemap.org/styles/positron"
         />
       </div>
