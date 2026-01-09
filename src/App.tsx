@@ -8,12 +8,13 @@
  * - Drawings stay fixed in geographic space
  */
 
+import type { CanvasViewState, MapViewState } from './types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExcalidrawCanvas } from './components/ExcalidrawCanvas'
 import { MapView } from './components/MapView'
-import { DEFAULT_CONFIG, TILE_SIZE } from './lib/constants'
-import { mapToCanvasView, lngLatToMercator, mercatorToLngLat } from './lib/coordinates'
-import type { CanvasViewState, MapViewState } from './types'
+import { useTheme } from './hooks/useTheme'
+import { DEFAULT_CONFIG, MAP_STYLES, TILE_SIZE } from './lib/constants'
+import { lngLatToMercator, mapToCanvasView, mercatorToLngLat } from './lib/coordinates'
 
 // Pixels per zoom level for scroll wheel zoom
 const ZOOM_SENSITIVITY = 0.01
@@ -21,6 +22,9 @@ const ZOOM_SENSITIVITY = 0.01
 const PAN_SPEED = 0.5
 
 function App() {
+  // Theme management
+  const { theme, toggleTheme } = useTheme()
+
   // Map is source of truth
   const [mapView, setMapView] = useState<MapViewState>({
     lng: DEFAULT_CONFIG.initialCenter.lng,
@@ -31,11 +35,11 @@ function App() {
   // Track middle mouse panning state
   const isPanningRef = useRef(false)
   const lastMousePosRef = useRef({ x: 0, y: 0 })
-  
+
   // Keep a ref to current mapView for use in event handlers
   const mapViewRef = useRef(mapView)
   mapViewRef.current = mapView
-  
+
   // Track viewport size
   const [viewportSize, setViewportSize] = useState({ width: window.innerWidth, height: window.innerHeight })
 
@@ -43,15 +47,20 @@ function App() {
   const [isLocating, setIsLocating] = useState(false)
   const hasAutoLocatedRef = useRef(false)
 
+  // Get map style based on current theme
+  const mapStyle = theme === 'dark' ? MAP_STYLES.dark : MAP_STYLES.light
+
   // Auto-jump to user location on first load (prompts for permission if needed)
   useEffect(() => {
-    if (!navigator.geolocation) return
-    
+    if (!navigator.geolocation)
+      return
+
     // Check ref inside timeout to handle React strict mode double-mount
     const timeoutId = setTimeout(() => {
-      if (hasAutoLocatedRef.current) return
+      if (hasAutoLocatedRef.current)
+        return
       hasAutoLocatedRef.current = true
-      
+
       setIsLocating(true)
       navigator.geolocation.getCurrentPosition(
         (position) => {
@@ -66,10 +75,10 @@ function App() {
           console.error('Auto-locate error:', error)
           setIsLocating(false)
         },
-        { enableHighAccuracy: true, timeout: 10000 }
+        { enableHighAccuracy: true, timeout: 10000 },
       )
     }, 100) // Small delay to let the app stabilize
-    
+
     return () => clearTimeout(timeoutId)
   }, [])
 
@@ -96,7 +105,7 @@ function App() {
         alert('Unable to get your location. Please check your browser permissions.')
         setIsLocating(false)
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 10000 },
     )
   }, [])
 
@@ -111,41 +120,43 @@ function App() {
         lastMousePosRef.current = { x: e.clientX, y: e.clientY }
       }
     }
-    
+
     const handlePointerMove = (e: PointerEvent) => {
-      if (!isPanningRef.current) return
-      
+      if (!isPanningRef.current)
+        return
+
       const deltaX = e.clientX - lastMousePosRef.current.x
       const deltaY = e.clientY - lastMousePosRef.current.y
       lastMousePosRef.current = { x: e.clientX, y: e.clientY }
-      
+
       // Skip tiny movements
-      if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1) return
-      
+      if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1)
+        return
+
       // Use ref to get current zoom level
       const currentZoom = mapViewRef.current.zoom
-      
+
       // Convert pixel delta to mercator delta
       // World size in pixels at current zoom level
-      const worldSize = TILE_SIZE * Math.pow(2, currentZoom)
-      
+      const worldSize = TILE_SIZE * 2 ** currentZoom
+
       // Pixel movement as fraction of world (scaled by PAN_SPEED)
       const mercatorDeltaX = (deltaX / worldSize) * PAN_SPEED
       const mercatorDeltaY = (deltaY / worldSize) * PAN_SPEED
-      
-      setMapView(prev => {
+
+      setMapView((prev) => {
         // Get current position in mercator
         const currentMercator = lngLatToMercator({ lng: prev.lng, lat: prev.lat })
-        
+
         // Apply delta (negative because dragging right should move map left)
         const newMercator = {
           x: currentMercator.x - mercatorDeltaX,
           y: currentMercator.y - mercatorDeltaY,
         }
-        
+
         // Convert back to lng/lat
         const newLngLat = mercatorToLngLat(newMercator)
-        
+
         return {
           ...prev,
           lng: newLngLat.lng,
@@ -153,13 +164,13 @@ function App() {
         }
       })
     }
-    
+
     const handlePointerUp = (e: PointerEvent) => {
       if (e.button === 1) {
         isPanningRef.current = false
       }
     }
-    
+
     // Also handle pointer leaving the window
     const handlePointerLeave = () => {
       isPanningRef.current = false
@@ -170,24 +181,24 @@ function App() {
     document.addEventListener('pointermove', handlePointerMove, { capture: true })
     document.addEventListener('pointerup', handlePointerUp, { capture: true })
     document.addEventListener('pointerleave', handlePointerLeave)
-    
+
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown, { capture: true })
       document.removeEventListener('pointermove', handlePointerMove, { capture: true })
       document.removeEventListener('pointerup', handlePointerUp, { capture: true })
       document.removeEventListener('pointerleave', handlePointerLeave)
     }
-  }, [])  // No dependencies - handlers use refs
+  }, []) // No dependencies - handlers use refs
 
   // Handle Ctrl+scroll for zooming
   useEffect(() => {
     const handleWheel = (e: WheelEvent) => {
       if (e.ctrlKey) {
         e.preventDefault()
-        
+
         // Zoom in/out based on scroll direction
         const zoomDelta = -e.deltaY * ZOOM_SENSITIVITY
-        
+
         setMapView(prev => ({
           ...prev,
           zoom: Math.max(1, Math.min(20, prev.zoom + zoomDelta)),
@@ -197,7 +208,7 @@ function App() {
 
     // Must use { passive: false } to allow preventDefault
     window.addEventListener('wheel', handleWheel, { passive: false })
-    
+
     return () => {
       window.removeEventListener('wheel', handleWheel)
     }
@@ -219,15 +230,15 @@ function App() {
   const handleScrollToContent = useCallback((canvasCenterX: number, canvasCenterY: number) => {
     // Convert canvas coordinates back to mercator coordinates
     // Formula: mercator = anchor + canvasPoint * panScale / worldSize
-    const baseWorldSize = TILE_SIZE * Math.pow(2, DEFAULT_CONFIG.baseMapZoom)
+    const baseWorldSize = TILE_SIZE * 2 ** DEFAULT_CONFIG.baseMapZoom
     const panScale = 0.5
-    
+
     const mercatorX = anchorMercator.x + canvasCenterX * panScale / baseWorldSize
     const mercatorY = anchorMercator.y + canvasCenterY * panScale / baseWorldSize
-    
+
     // Convert to geographic coordinates
     const { lng, lat } = mercatorToLngLat({ x: mercatorX, y: mercatorY })
-    
+
     // Update map view to center on the drawings
     setMapView(prev => ({
       ...prev,
@@ -253,8 +264,10 @@ function App() {
     <div className="w-screen h-screen relative">
       {/* Excalidraw overlay (z-20) - always receives pointer events for drawing */}
       <div className="absolute inset-0 z-20">
-        <ExcalidrawCanvas 
+        <ExcalidrawCanvas
           viewState={canvasView}
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onLocateUser={handleLocateMe}
           isLocating={isLocating}
           onScrollToContent={handleScrollToContent}
@@ -266,6 +279,7 @@ function App() {
         <MapView
           viewState={mapView}
           onViewChange={handleMapChange}
+          mapStyle={mapStyle}
           interactive={false}
         />
       </div>

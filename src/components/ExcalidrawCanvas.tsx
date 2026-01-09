@@ -14,9 +14,10 @@ import type {
 } from '@excalidraw/excalidraw/types/types'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/types/element/types'
 import type { CanvasViewState } from '../types'
+import type { Theme } from '../hooks/useTheme'
 import { Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LocateFixed, Move, ZoomIn, HelpCircle, Locate } from 'lucide-react'
+import { HelpCircle, Locate, LocateFixed, Moon, Move, Sun, ZoomIn } from 'lucide-react'
 
 const STORAGE_KEY = 'mapscalidraw-elements'
 const STORAGE_KEY_FILES = 'mapscalidraw-files'
@@ -39,7 +40,8 @@ function loadSavedElements(): ExcalidrawElement[] | null {
     if (saved) {
       return JSON.parse(saved)
     }
-  } catch (e) {
+  }
+  catch (e) {
     console.error('Failed to load saved elements:', e)
   }
   return null
@@ -52,7 +54,8 @@ function loadSavedFiles(): BinaryFiles | null {
     if (saved) {
       return JSON.parse(saved)
     }
-  } catch (e) {
+  }
+  catch (e) {
     console.error('Failed to load saved files:', e)
   }
   return null
@@ -62,7 +65,8 @@ function loadSavedFiles(): BinaryFiles | null {
 function saveElements(elements: readonly ExcalidrawElement[]) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(elements))
-  } catch (e) {
+  }
+  catch (e) {
     console.error('Failed to save elements:', e)
   }
 }
@@ -71,7 +75,8 @@ function saveElements(elements: readonly ExcalidrawElement[]) {
 function saveFiles(files: BinaryFiles) {
   try {
     localStorage.setItem(STORAGE_KEY_FILES, JSON.stringify(files))
-  } catch (e) {
+  }
+  catch (e) {
     console.error('Failed to save files:', e)
   }
 }
@@ -80,7 +85,7 @@ function saveFiles(files: BinaryFiles) {
 const UI_OPTIONS: Partial<UIOptions> = {
   canvasActions: {
     changeViewBackgroundColor: false,
-    toggleTheme: false,
+    toggleTheme: false, // We provide our own theme toggle
     loadScene: false, // We handle persistence ourselves
     saveToActiveFile: false, // We auto-save to localStorage
   },
@@ -90,27 +95,28 @@ const UI_OPTIONS: Partial<UIOptions> = {
 }
 
 /** Calculate bounding box of elements in canvas coordinates */
-function getElementsBoundingBox(elements: readonly ExcalidrawElement[]): { 
+function getElementsBoundingBox(elements: readonly ExcalidrawElement[]): {
   centerX: number
   centerY: number
   width: number
   height: number
 } | null {
   const nonDeletedElements = elements.filter(el => !el.isDeleted)
-  if (nonDeletedElements.length === 0) return null
-  
+  if (nonDeletedElements.length === 0)
+    return null
+
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  
+
   for (const el of nonDeletedElements) {
     minX = Math.min(minX, el.x)
     minY = Math.min(minY, el.y)
     maxX = Math.max(maxX, el.x + el.width)
     maxY = Math.max(maxY, el.y + el.height)
   }
-  
+
   return {
     centerX: (minX + maxX) / 2,
     centerY: (minY + maxY) / 2,
@@ -122,6 +128,10 @@ function getElementsBoundingBox(elements: readonly ExcalidrawElement[]): {
 export interface ExcalidrawCanvasProps {
   /** Target viewport state (controlled by map) */
   viewState: CanvasViewState
+  /** Current theme */
+  theme: Theme
+  /** Callback to toggle theme */
+  onToggleTheme?: () => void
   /** Callback to locate user */
   onLocateUser?: () => void
   /** Whether currently locating */
@@ -134,19 +144,26 @@ export interface ExcalidrawCanvasProps {
  * ExcalidrawCanvas renders the drawing layer with transparent background.
  * Its viewport is controlled externally (by the map).
  */
-function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScrollToContent }: ExcalidrawCanvasProps) {
+function ExcalidrawCanvasComponent({
+  viewState,
+  theme,
+  onToggleTheme,
+  onLocateUser,
+  isLocating,
+  onScrollToContent,
+}: ExcalidrawCanvasProps) {
   const [excalidrawApi, setExcalidrawApi] = useState<ExcalidrawImperativeAPI>()
   const excalidrawApiRef = useRef<ExcalidrawImperativeAPI | undefined>(undefined)
-  const lastViewStateRef = useRef<CanvasViewState | null>(null)  // Start null to force initial sync
+  const lastViewStateRef = useRef<CanvasViewState | null>(null) // Start null to force initial sync
   const containerRef = useRef<HTMLDivElement>(null)
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [showHelp, setShowHelp] = useState(false)
-  
+
   // Keep ref in sync with state
   useEffect(() => {
     excalidrawApiRef.current = excalidrawApi
   }, [excalidrawApi])
-  
+
   // Load initial data from local storage
   const initialData = useMemo<ExcalidrawInitialDataState>(() => {
     const savedElements = loadSavedElements()
@@ -163,26 +180,27 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
 
   // Update Excalidraw viewport when viewState prop changes
   useEffect(() => {
-    if (!excalidrawApi) return
-    
+    if (!excalidrawApi)
+      return
+
     // Check if view actually changed (skip check on first sync when lastViewStateRef is null)
     const last = lastViewStateRef.current
     if (
-      last !== null &&
-      last.scrollX === viewState.scrollX &&
-      last.scrollY === viewState.scrollY &&
-      last.zoom === viewState.zoom
+      last !== null
+      && last.scrollX === viewState.scrollX
+      && last.scrollY === viewState.scrollY
+      && last.zoom === viewState.zoom
     ) {
       return
     }
-    
+
     lastViewStateRef.current = viewState
-    
+
     // Calculate zoom-adjusted stroke width and font size
     // This keeps the visual size consistent regardless of zoom level
     const adjustedStrokeWidth = Math.max(MIN_STROKE_WIDTH, BASE_STROKE_WIDTH / viewState.zoom)
     const adjustedFontSize = Math.max(MIN_FONT_SIZE, Math.round(BASE_FONT_SIZE / viewState.zoom))
-    
+
     // Update Excalidraw's viewport and drawing settings
     excalidrawApi.updateScene({
       appState: {
@@ -210,18 +228,20 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
           saveFiles(files)
         }
       }, 300)
-      
+
       const api = excalidrawApiRef.current
-      if (!api) return
-      
+      if (!api)
+        return
+
       const target = lastViewStateRef.current
-      if (!target) return
-      
+      if (!target)
+        return
+
       // Check if Excalidraw changed the viewport (not us)
-      const viewportChanged =
-        Math.abs(appState.scrollX - target.scrollX) > 0.1 ||
-        Math.abs(appState.scrollY - target.scrollY) > 0.1 ||
-        Math.abs(appState.zoom.value - target.zoom) > 0.001
+      const viewportChanged
+        = Math.abs(appState.scrollX - target.scrollX) > 0.1
+        || Math.abs(appState.scrollY - target.scrollY) > 0.1
+        || Math.abs(appState.zoom.value - target.zoom) > 0.001
 
       // Always hide the default "scroll back to content" button since we have our own
       // and revert viewport if changed
@@ -241,11 +261,12 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
 
   // Register the onChange handler when API is available
   useEffect(() => {
-    if (!excalidrawApi) return
-    
+    if (!excalidrawApi)
+      return
+
     // Subscribe to changes and store unsubscribe function
     const unsubscribe = excalidrawApi.onChange(handleChange)
-    
+
     // Cleanup: unsubscribe when component unmounts or dependencies change
     return () => {
       unsubscribe()
@@ -262,11 +283,12 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
 
   // Handle scroll to content - calculate bounding box and call parent callback
   const handleScrollToContent = useCallback(() => {
-    if (!excalidrawApi || !onScrollToContent) return
-    
+    if (!excalidrawApi || !onScrollToContent)
+      return
+
     const elements = excalidrawApi.getSceneElements()
     const boundingBox = getElementsBoundingBox(elements)
-    
+
     if (boundingBox) {
       onScrollToContent(boundingBox.centerX, boundingBox.centerY)
     }
@@ -274,35 +296,48 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
 
   // Render help tooltip in top right
   const renderTopRightUI = useCallback(() => {
+    const isDark = theme === 'dark'
     return (
       <div className="relative">
         <button
           onClick={() => setShowHelp(prev => !prev)}
-          className="flex items-center justify-center w-9 h-9 rounded-lg bg-white border border-gray-200 shadow-sm hover:bg-gray-50 transition-colors"
+          className={`flex items-center justify-center w-9 h-9 rounded-lg border shadow-sm transition-colors ${
+            isDark
+              ? 'bg-secondary border-border hover:bg-muted'
+              : 'bg-white border-gray-200 hover:bg-gray-50'
+          }`}
           title="Navigation help"
         >
-          <HelpCircle className="w-5 h-5 text-gray-600" />
+          <HelpCircle className={`w-5 h-5 ${isDark ? 'text-foreground' : 'text-gray-600'}`} />
         </button>
         {showHelp && (
-          <div className="absolute top-12 right-0 bg-white rounded-lg shadow-lg border border-gray-200 p-4 w-64 z-50">
-            <h3 className="font-semibold text-gray-900 mb-3">Navigation</h3>
+          <div className={`absolute top-12 right-0 rounded-lg shadow-lg border p-4 w-64 z-50 ${
+            isDark
+              ? 'bg-card border-border'
+              : 'bg-white border-gray-200'
+          }`}>
+            <h3 className={`font-semibold mb-3 ${isDark ? 'text-foreground' : 'text-gray-900'}`}>Navigation</h3>
             <div className="space-y-3">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 bg-gray-100 rounded flex items-center justify-center">
-                  <Move className="w-4 h-4 text-gray-600" />
+                <div className={`w-8 h-8 rounded flex items-center justify-center ${
+                  isDark ? 'bg-muted' : 'bg-gray-100'
+                }`}>
+                  <Move className={`w-4 h-4 ${isDark ? 'text-foreground' : 'text-gray-600'}`} />
                 </div>
                 <div className="text-sm">
-                  <p className="font-medium text-gray-900">Pan</p>
-                  <p className="text-gray-500">Middle mouse drag</p>
+                  <p className={`font-medium ${isDark ? 'text-foreground' : 'text-gray-900'}`}>Pan</p>
+                  <p className={isDark ? 'text-muted-foreground' : 'text-gray-500'}>Middle mouse drag</p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 bg-gray-100 rounded flex items-center justify-center">
-                  <ZoomIn className="w-4 h-4 text-gray-600" />
+                <div className={`w-8 h-8 rounded flex items-center justify-center ${
+                  isDark ? 'bg-muted' : 'bg-gray-100'
+                }`}>
+                  <ZoomIn className={`w-4 h-4 ${isDark ? 'text-foreground' : 'text-gray-600'}`} />
                 </div>
                 <div className="text-sm">
-                  <p className="font-medium text-gray-900">Zoom</p>
-                  <p className="text-gray-500">Ctrl + scroll</p>
+                  <p className={`font-medium ${isDark ? 'text-foreground' : 'text-gray-900'}`}>Zoom</p>
+                  <p className={isDark ? 'text-muted-foreground' : 'text-gray-500'}>Ctrl + scroll</p>
                 </div>
               </div>
             </div>
@@ -310,7 +345,7 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
         )}
       </div>
     )
-  }, [showHelp])
+  }, [showHelp, theme])
 
   return (
     <div ref={containerRef} className="w-full h-full">
@@ -321,6 +356,7 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
         excalidrawAPI={handleExcalidrawAPI}
         handleKeyboardGlobally={false}
         renderTopRightUI={renderTopRightUI}
+        theme={theme}
       >
         {/* Custom Main Menu */}
         <MainMenu>
@@ -329,6 +365,12 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
           <MainMenu.DefaultItems.SaveAsImage />
           <MainMenu.Separator />
           <MainMenu.DefaultItems.ChangeCanvasBackground />
+          <MainMenu.Item
+            icon={theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            onSelect={() => onToggleTheme?.()}
+          >
+            {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+          </MainMenu.Item>
           <MainMenu.Separator />
           <MainMenu.Item
             icon={<Locate className="w-4 h-4" />}
@@ -350,7 +392,7 @@ function ExcalidrawCanvasComponent({ viewState, onLocateUser, isLocating, onScro
         <WelcomeScreen>
           <WelcomeScreen.Center>
             <WelcomeScreen.Center.Logo>
-              <div className="text-2xl font-bold text-gray-800">Mapscalidraw</div>
+              <div className="text-2xl font-bold text-foreground">Mapscalidraw</div>
             </WelcomeScreen.Center.Logo>
             <WelcomeScreen.Center.Heading>
               Draw on the map
