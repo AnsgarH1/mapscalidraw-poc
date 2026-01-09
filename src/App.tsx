@@ -39,6 +39,67 @@ function App() {
   // Track viewport size
   const [viewportSize, setViewportSize] = useState({ width: window.innerWidth, height: window.innerHeight })
 
+  // Geolocation state
+  const [isLocating, setIsLocating] = useState(false)
+  const hasAutoLocatedRef = useRef(false)
+
+  // Auto-jump to user location on first load (prompts for permission if needed)
+  useEffect(() => {
+    if (!navigator.geolocation) return
+    
+    // Check ref inside timeout to handle React strict mode double-mount
+    const timeoutId = setTimeout(() => {
+      if (hasAutoLocatedRef.current) return
+      hasAutoLocatedRef.current = true
+      
+      setIsLocating(true)
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          setMapView(prev => ({
+            ...prev,
+            lng: position.coords.longitude,
+            lat: position.coords.latitude,
+          }))
+          setIsLocating(false)
+        },
+        (error) => {
+          console.error('Auto-locate error:', error)
+          setIsLocating(false)
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      )
+    }, 100) // Small delay to let the app stabilize
+    
+    return () => clearTimeout(timeoutId)
+  }, [])
+
+  // Jump to user's current location
+  const handleLocateMe = useCallback(() => {
+    if (!navigator.geolocation) {
+      alert('Geolocation is not supported by your browser')
+      return
+    }
+
+    hasAutoLocatedRef.current = true
+    setIsLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setMapView(prev => ({
+          ...prev,
+          lng: position.coords.longitude,
+          lat: position.coords.latitude,
+        }))
+        setIsLocating(false)
+      },
+      (error) => {
+        console.error('Geolocation error:', error)
+        alert('Unable to get your location. Please check your browser permissions.')
+        setIsLocating(false)
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    )
+  }, [])
+
   // Handle middle mouse button for panning
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
@@ -151,8 +212,29 @@ function App() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
-  // Pre-calculate anchor point
+  // Pre-calculate anchor point (moved up so it can be used in callbacks)
   const anchorMercator = lngLatToMercator(DEFAULT_CONFIG.initialCenter)
+
+  // Scroll map to center on canvas drawings
+  const handleScrollToContent = useCallback((canvasCenterX: number, canvasCenterY: number) => {
+    // Convert canvas coordinates back to mercator coordinates
+    // Formula: mercator = anchor + canvasPoint * panScale / worldSize
+    const baseWorldSize = TILE_SIZE * Math.pow(2, DEFAULT_CONFIG.baseMapZoom)
+    const panScale = 0.5
+    
+    const mercatorX = anchorMercator.x + canvasCenterX * panScale / baseWorldSize
+    const mercatorY = anchorMercator.y + canvasCenterY * panScale / baseWorldSize
+    
+    // Convert to geographic coordinates
+    const { lng, lat } = mercatorToLngLat({ x: mercatorX, y: mercatorY })
+    
+    // Update map view to center on the drawings
+    setMapView(prev => ({
+      ...prev,
+      lng,
+      lat,
+    }))
+  }, [anchorMercator])
 
   // Calculate canvas state from map state (with viewport size for proper centering)
   const canvasView: CanvasViewState = mapToCanvasView(
@@ -171,7 +253,12 @@ function App() {
     <div className="w-screen h-screen relative">
       {/* Excalidraw overlay (z-20) - always receives pointer events for drawing */}
       <div className="absolute inset-0 z-20">
-        <ExcalidrawCanvas viewState={canvasView} />
+        <ExcalidrawCanvas 
+          viewState={canvasView}
+          onLocateUser={handleLocateMe}
+          isLocating={isLocating}
+          onScrollToContent={handleScrollToContent}
+        />
       </div>
 
       {/* Map layer (z-10) - purely visual, no interaction */}
@@ -181,15 +268,6 @@ function App() {
           onViewChange={handleMapChange}
           interactive={false}
         />
-      </div>
-
-      {/* Debug info */}
-      <div className="absolute bottom-2 right-2 bg-white/90 p-3 rounded shadow z-50 text-xs font-mono">
-        <div className="mb-2 text-gray-600">
-          Pan: middle mouse | Zoom: Ctrl+scroll
-        </div>
-        <div>Map: ({mapView.lng.toFixed(4)}, {mapView.lat.toFixed(4)}) z{mapView.zoom.toFixed(1)}</div>
-        <div>Canvas: ({canvasView.scrollX.toFixed(0)}, {canvasView.scrollY.toFixed(0)}) z{canvasView.zoom.toFixed(2)}</div>
       </div>
     </div>
   )

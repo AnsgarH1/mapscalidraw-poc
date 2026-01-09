@@ -154,7 +154,8 @@ export function mapToCanvasView(
 ): CanvasViewState {
   const { lng, lat, zoom: mapZoom } = mapState
 
-  // Calculate canvas zoom: mapZoom = baseMapZoom + log2(canvasZoom)
+  // Calculate canvas zoom from map zoom (no clamping - let it scale naturally)
+  // The stroke width auto-adjustment in ExcalidrawCanvas handles usability
   const canvasZoom = mapToCanvasZoom(mapZoom, baseMapZoom)
 
   // Get current map center in mercator coordinates
@@ -182,11 +183,10 @@ export function mapToCanvasView(
 
   console.log('mapToCanvasView:', {
     mapCenter: `(${lng.toFixed(4)}, ${lat.toFixed(4)})`,
-    mercatorDelta: `(${(currentMercator.x - anchorMercator.x).toFixed(6)}, ${(currentMercator.y - anchorMercator.y).toFixed(6)})`,
+    mapZoom: mapZoom.toFixed(2),
+    canvasZoom: canvasZoom.toFixed(3),
     canvasPoint: `(${canvasPointX.toFixed(0)}, ${canvasPointY.toFixed(0)})`,
-    viewportCenter: `(${viewportCenterX}, ${viewportCenterY})`,
     scroll: `(${scrollX.toFixed(0)}, ${scrollY.toFixed(0)})`,
-    zoom: canvasZoom.toFixed(3),
   })
 
   return { scrollX, scrollY, zoom: canvasZoom }
