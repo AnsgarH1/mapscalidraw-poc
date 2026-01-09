@@ -5,6 +5,7 @@
  * The canvas is for drawing only - navigation happens on the map.
  */
 
+import type { ExcalidrawElement } from '@excalidraw/excalidraw/types/element/types'
 import type {
   AppState,
   BinaryFiles,
@@ -12,12 +13,13 @@ import type {
   ExcalidrawInitialDataState,
   UIOptions,
 } from '@excalidraw/excalidraw/types/types'
-import type { ExcalidrawElement } from '@excalidraw/excalidraw/types/element/types'
-import type { CanvasViewState } from '../types'
-import type { Theme } from '../hooks/useTheme'
+
 import { Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HelpCircle, Locate, LocateFixed, Moon, Move, Sun, ZoomIn } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+import type { Theme } from '../hooks/use-theme'
+import type { CanvasViewState } from '../types'
 
 const STORAGE_KEY = 'mapscalidraw-elements'
 const STORAGE_KEY_FILES = 'mapscalidraw-files'
@@ -34,7 +36,7 @@ const BASE_FONT_SIZE = 12
 const MIN_FONT_SIZE = 1
 
 /** Load saved elements from local storage */
-function loadSavedElements(): ExcalidrawElement[] | null {
+const loadSavedElements = (): ExcalidrawElement[] | null => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY)
     if (saved) {
@@ -48,7 +50,7 @@ function loadSavedElements(): ExcalidrawElement[] | null {
 }
 
 /** Load saved files from local storage */
-function loadSavedFiles(): BinaryFiles | null {
+const loadSavedFiles = (): BinaryFiles | null => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_FILES)
     if (saved) {
@@ -62,7 +64,7 @@ function loadSavedFiles(): BinaryFiles | null {
 }
 
 /** Save elements to local storage */
-function saveElements(elements: readonly ExcalidrawElement[]) {
+const saveElements = (elements: readonly ExcalidrawElement[]) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(elements))
   }
@@ -72,7 +74,7 @@ function saveElements(elements: readonly ExcalidrawElement[]) {
 }
 
 /** Save files to local storage */
-function saveFiles(files: BinaryFiles) {
+const saveFiles = (files: BinaryFiles) => {
   try {
     localStorage.setItem(STORAGE_KEY_FILES, JSON.stringify(files))
   }
@@ -95,12 +97,12 @@ const UI_OPTIONS: Partial<UIOptions> = {
 }
 
 /** Calculate bounding box of elements in canvas coordinates */
-function getElementsBoundingBox(elements: readonly ExcalidrawElement[]): {
+const getElementsBoundingBox = (elements: readonly ExcalidrawElement[]): {
   centerX: number
   centerY: number
   width: number
   height: number
-} | null {
+} | null => {
   const nonDeletedElements = elements.filter(el => !el.isDeleted)
   if (nonDeletedElements.length === 0)
     return null
@@ -144,14 +146,14 @@ export interface ExcalidrawCanvasProps {
  * ExcalidrawCanvas renders the drawing layer with transparent background.
  * Its viewport is controlled externally (by the map).
  */
-function ExcalidrawCanvasComponent({
+const ExcalidrawCanvasComponent = ({
   viewState,
   theme,
   onToggleTheme,
   onLocateUser,
   isLocating,
   onScrollToContent,
-}: ExcalidrawCanvasProps) {
+}: ExcalidrawCanvasProps) => {
   const [excalidrawApi, setExcalidrawApi] = useState<ExcalidrawImperativeAPI>()
   const excalidrawApiRef = useRef<ExcalidrawImperativeAPI | undefined>(undefined)
   const lastViewStateRef = useRef<CanvasViewState | null>(null) // Start null to force initial sync
@@ -240,8 +242,8 @@ function ExcalidrawCanvasComponent({
       // Check if Excalidraw changed the viewport (not us)
       const viewportChanged
         = Math.abs(appState.scrollX - target.scrollX) > 0.1
-        || Math.abs(appState.scrollY - target.scrollY) > 0.1
-        || Math.abs(appState.zoom.value - target.zoom) > 0.001
+          || Math.abs(appState.scrollY - target.scrollY) > 0.1
+          || Math.abs(appState.zoom.value - target.zoom) > 0.001
 
       // Always hide the default "scroll back to content" button since we have our own
       // and revert viewport if changed
@@ -300,6 +302,7 @@ function ExcalidrawCanvasComponent({
     return (
       <div className="relative">
         <button
+          type="button"
           onClick={() => setShowHelp(prev => !prev)}
           className={`flex items-center justify-center w-9 h-9 rounded-lg border shadow-sm transition-colors ${
             isDark
@@ -315,13 +318,15 @@ function ExcalidrawCanvasComponent({
             isDark
               ? 'bg-card border-border'
               : 'bg-white border-gray-200'
-          }`}>
+          }`}
+          >
             <h3 className={`font-semibold mb-3 ${isDark ? 'text-foreground' : 'text-gray-900'}`}>Navigation</h3>
             <div className="space-y-3">
               <div className="flex items-center gap-3">
                 <div className={`w-8 h-8 rounded flex items-center justify-center ${
                   isDark ? 'bg-muted' : 'bg-gray-100'
-                }`}>
+                }`}
+                >
                   <Move className={`w-4 h-4 ${isDark ? 'text-foreground' : 'text-gray-600'}`} />
                 </div>
                 <div className="text-sm">
@@ -332,7 +337,8 @@ function ExcalidrawCanvasComponent({
               <div className="flex items-center gap-3">
                 <div className={`w-8 h-8 rounded flex items-center justify-center ${
                   isDark ? 'bg-muted' : 'bg-gray-100'
-                }`}>
+                }`}
+                >
                   <ZoomIn className={`w-4 h-4 ${isDark ? 'text-foreground' : 'text-gray-600'}`} />
                 </div>
                 <div className="text-sm">

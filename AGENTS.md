@@ -72,8 +72,8 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 Use `@/` alias for imports from `src/`:
 
 ```typescript
-import { cn } from '@/lib/utils'
 import type { LngLat } from '@/types'
+import { cn } from '@/lib/utils'
 ```
 
 ### Naming Conventions
@@ -105,10 +105,14 @@ export interface MapViewProps {
 
 function MapViewComponent({ viewState, onViewChange }: MapViewProps) {
   const handleMove = useCallback((evt: ViewStateChangeEvent) => {
-    onViewChange({ lng: evt.viewState.longitude, ... })
+    onViewChange({
+      lng: evt.viewState.longitude,
+      lat: evt.viewState.latitude,
+      zoom: evt.viewState.zoom,
+    })
   }, [onViewChange])
 
-  return <Map ... />
+  return <Map onMove={handleMove} />
 }
 
 export const MapView = memo(MapViewComponent)
@@ -133,20 +137,23 @@ export const MapView = memo(MapViewComponent)
 src/
 ├── components/          # React components
 │   ├── ui/              # shadcn/ui components (auto-generated)
+│   ├── CalibrationCollector.tsx  # Dev tool for coordinate calibration
+│   ├── DebugPanel.tsx   # Dev tool for debugging map/canvas sync
 │   ├── ExcalidrawCanvas.tsx
 │   ├── MapView.tsx
 │   └── ...
 ├── hooks/               # Custom React hooks
-│   └── useMapCanvasSync.ts
+│   ├── useMapCanvasSync.ts  # Map-canvas coordinate sync
+│   └── useTheme.ts      # Theme management (dark/light mode)
 ├── lib/                 # Utilities and helpers
-│   ├── constants.ts     # App configuration
+│   ├── constants.ts     # App configuration (MAP_STYLES, DEFAULT_CONFIG)
 │   ├── coordinates.ts   # Geo/canvas math
 │   └── utils.ts         # General utilities (cn, etc.)
 ├── types/               # TypeScript type definitions
 │   └── index.ts
 ├── App.tsx              # Main app component
 ├── main.tsx             # Entry point
-└── index.css            # Tailwind + theme
+└── index.css            # Tailwind + theme + Excalidraw CSS overrides
 ```
 
 ## UI Components
@@ -171,6 +178,34 @@ Also available via props:
 
 See existing usage in `src/components/ExcalidrawCanvas.tsx` and the official docs:
 https://docs.excalidraw.com/docs/@excalidraw/excalidraw/api/children-components
+
+## Theming
+
+The app supports light and dark modes with a custom color scheme.
+
+### Theme Hook
+
+Use `useTheme()` hook from `src/hooks/useTheme.ts`:
+- Returns `{ theme, toggleTheme, setTheme }`
+- Persists preference to localStorage
+- Respects system preference on first load
+- Applies `.dark` class to `<html>` element
+
+### Map Styles
+
+Map styles are defined in `src/lib/constants.ts`:
+- **Light:** OpenFreeMap Positron (clean, minimal)
+- **Dark:** CartoDB Dark Matter
+
+### Excalidraw Theming
+
+Excalidraw UI is themed via CSS variables in `src/index.css`:
+- Variables are mapped to shadcn CSS variables (e.g., `var(--primary)`, `var(--background)`)
+- Light mode: `.excalidraw` selector
+- Dark mode: `.excalidraw.theme--dark` selector
+- Pass `theme` prop to `<Excalidraw>` component
+
+Reference: https://docs.excalidraw.com/docs/@excalidraw/excalidraw/customizing-styles
 
 ## Key Dependencies
 

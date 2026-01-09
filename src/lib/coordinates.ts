@@ -5,8 +5,10 @@
  * exactly what the map uses internally.
  */
 
-import type { CalibrationParams, CanvasViewState, LngLat, MapViewState, MercatorPoint } from '../types'
 import { MercatorCoordinate } from 'maplibre-gl'
+
+import type { CalibrationParams, CanvasViewState, LngLat, MapViewState, MercatorPoint } from '../types'
+
 import { DEFAULT_CALIBRATION } from '../types'
 import { TILE_SIZE } from './constants'
 
@@ -14,7 +16,7 @@ import { TILE_SIZE } from './constants'
  * Convert geographic coordinates to normalized Mercator (0-1 range).
  * Uses MapLibre's MercatorCoordinate for exact compatibility.
  */
-export function lngLatToMercator(lngLat: LngLat): MercatorPoint {
+export const lngLatToMercator = (lngLat: LngLat): MercatorPoint => {
   const coord = MercatorCoordinate.fromLngLat(lngLat)
   return { x: coord.x, y: coord.y }
 }
@@ -23,7 +25,7 @@ export function lngLatToMercator(lngLat: LngLat): MercatorPoint {
  * Convert normalized Mercator coordinates to geographic coordinates.
  * Uses MapLibre's MercatorCoordinate for exact compatibility.
  */
-export function mercatorToLngLat(mercator: MercatorPoint): LngLat {
+export const mercatorToLngLat = (mercator: MercatorPoint): LngLat => {
   const coord = new MercatorCoordinate(mercator.x, mercator.y, 0)
   const lngLat = coord.toLngLat()
   return { lng: lngLat.lng, lat: lngLat.lat }
@@ -35,7 +37,7 @@ export function mercatorToLngLat(mercator: MercatorPoint): LngLat {
  * At zoom 0, the world is TILE_SIZE pixels wide.
  * Each zoom level doubles the size.
  */
-export function getWorldSize(zoom: number): number {
+export const getWorldSize = (zoom: number): number => {
   return TILE_SIZE * 2 ** zoom
 }
 
@@ -47,7 +49,7 @@ export function getWorldSize(zoom: number): number {
  * @param zoomScale - Calibration multiplier for zoom (default: 1.0)
  * @returns Map zoom level
  */
-export function canvasToMapZoom(canvasZoom: number, baseMapZoom: number, zoomScale: number = 1.0): number {
+export const canvasToMapZoom = (canvasZoom: number, baseMapZoom: number, zoomScale: number = 1.0): number => {
   return baseMapZoom + Math.log2(canvasZoom) * zoomScale
 }
 
@@ -56,7 +58,7 @@ export function canvasToMapZoom(canvasZoom: number, baseMapZoom: number, zoomSca
  *
  * Inverse of canvasToMapZoom.
  */
-export function mapToCanvasZoom(mapZoom: number, baseMapZoom: number): number {
+export const mapToCanvasZoom = (mapZoom: number, baseMapZoom: number): number => {
   return 2 ** (mapZoom - baseMapZoom)
 }
 
@@ -64,7 +66,7 @@ export function mapToCanvasZoom(mapZoom: number, baseMapZoom: number): number {
  * Convert Excalidraw canvas state to map view state.
  *
  * This is the inverse of mapToCanvasView.
- * 
+ *
  * From mapToCanvasView:
  *   canvasPointX = (mercator.x - anchor.x) * worldSize / panScale
  *   scrollX = viewportCenterX / zoom - canvasPointX
@@ -78,12 +80,12 @@ export function mapToCanvasZoom(mapZoom: number, baseMapZoom: number): number {
  * @param baseMapZoom - Map zoom when canvas zoom = 1.0
  * @param calibration - Calibration parameters (zoomScale used for zoom conversion)
  */
-export function canvasToMapView(
+export const canvasToMapView = (
   canvasState: CanvasViewState,
   anchorMercator: MercatorPoint,
   baseMapZoom: number,
   calibration: CalibrationParams = DEFAULT_CALIBRATION,
-): MapViewState {
+): MapViewState => {
   const { scrollX, scrollY, zoom: canvasZoom, width, height } = canvasState
   const { zoomScale } = calibration
 
@@ -102,20 +104,12 @@ export function canvasToMapView(
 
   // Convert canvas point to mercator coordinates
   const baseWorldSize = getWorldSize(baseMapZoom)
-  const panScale = 0.5  // From calibration
-  
+  const panScale = 0.5 // From calibration
+
   // canvasPointX = (mercator.x - anchor.x) * worldSize / panScale
   // mercator.x = anchor.x + canvasPointX * panScale / worldSize
   const mercatorX = anchorMercator.x + canvasPointX * panScale / baseWorldSize
   const mercatorY = anchorMercator.y + canvasPointY * panScale / baseWorldSize
-
-  // DEBUG
-  console.log('canvasToMapView:', {
-    scroll: `(${scrollX.toFixed(0)}, ${scrollY.toFixed(0)})`,
-    canvasPoint: `(${canvasPointX.toFixed(0)}, ${canvasPointY.toFixed(0)})`,
-    zoom: canvasZoom.toFixed(3),
-    viewportCenter: `(${viewportCenterX}, ${viewportCenterY})`,
-  })
 
   // Convert to geographic coordinates using MapLibre
   const { lng, lat } = mercatorToLngLat({ x: mercatorX, y: mercatorY })
@@ -131,7 +125,7 @@ export function canvasToMapView(
  *
  * KEY INSIGHT from Excalidraw source (scene/zoom.ts):
  *   scrollX = viewportCenterX / zoom - canvasPointX
- *   
+ *
  * This means the canvas point at viewport center is:
  *   canvasPointX = viewportCenterX / zoom - scrollX
  *
@@ -145,13 +139,15 @@ export function canvasToMapView(
  * @param anchorMercator - Mercator coordinates of the anchor point (canvas origin)
  * @param baseMapZoom - Map zoom when canvas zoom = 1.0
  * @param viewportSize - Size of the viewport in pixels
+ * @param viewportSize.width - Viewport width in pixels
+ * @param viewportSize.height - Viewport height in pixels
  */
-export function mapToCanvasView(
+export const mapToCanvasView = (
   mapState: MapViewState,
   anchorMercator: MercatorPoint,
   baseMapZoom: number,
-  viewportSize?: { width: number; height: number },
-): CanvasViewState {
+  viewportSize?: { width: number, height: number },
+): CanvasViewState => {
   const { lng, lat, zoom: mapZoom } = mapState
 
   // Calculate canvas zoom from map zoom (no clamping - let it scale naturally)
@@ -166,8 +162,8 @@ export function mapToCanvasView(
   // Moving EAST (increasing lng/mercator.x) should move to POSITIVE canvas X
   // Moving SOUTH (increasing mercator.y due to Web Mercator) should move to POSITIVE canvas Y
   const baseWorldSize = getWorldSize(baseMapZoom)
-  const panScale = 0.5  // From calibration: canvas pixels = mercator * worldSize / panScale
-  
+  const panScale = 0.5 // From calibration: canvas pixels = mercator * worldSize / panScale
+
   // Canvas coordinates of the map center point
   // Note: Web Mercator Y increases southward, canvas Y increases downward, so no flip needed
   const canvasPointX = (currentMercator.x - anchorMercator.x) * baseWorldSize / panScale
@@ -181,14 +177,6 @@ export function mapToCanvasView(
   const scrollX = viewportCenterX / canvasZoom - canvasPointX
   const scrollY = viewportCenterY / canvasZoom - canvasPointY
 
-  console.log('mapToCanvasView:', {
-    mapCenter: `(${lng.toFixed(4)}, ${lat.toFixed(4)})`,
-    mapZoom: mapZoom.toFixed(2),
-    canvasZoom: canvasZoom.toFixed(3),
-    canvasPoint: `(${canvasPointX.toFixed(0)}, ${canvasPointY.toFixed(0)})`,
-    scroll: `(${scrollX.toFixed(0)}, ${scrollY.toFixed(0)})`,
-  })
-
   return { scrollX, scrollY, zoom: canvasZoom }
 }
 
@@ -196,6 +184,6 @@ export function mapToCanvasView(
  * Create an anchor point from initial map configuration.
  * Uses MapLibre's MercatorCoordinate for exact compatibility.
  */
-export function createAnchorMercator(center: LngLat): MercatorPoint {
+export const createAnchorMercator = (center: LngLat): MercatorPoint => {
   return lngLatToMercator(center)
 }

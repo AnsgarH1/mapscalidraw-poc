@@ -14,7 +14,7 @@ const STORAGE_KEY = 'mapscalidraw-theme'
 /**
  * Get the initial theme from localStorage or system preference.
  */
-function getInitialTheme(): Theme {
+const getInitialTheme = (): Theme => {
   // Check localStorage first
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
@@ -37,7 +37,7 @@ function getInitialTheme(): Theme {
 /**
  * Apply theme to document root (adds/removes 'dark' class).
  */
-function applyThemeToDocument(theme: Theme): void {
+const applyThemeToDocument = (theme: Theme): void => {
   if (typeof document !== 'undefined') {
     if (theme === 'dark') {
       document.documentElement.classList.add('dark')
@@ -67,7 +67,7 @@ export interface UseThemeReturn {
  * const { theme, toggleTheme, isDark } = useTheme()
  * ```
  */
-export function useTheme(): UseThemeReturn {
+export const useTheme = (): UseThemeReturn => {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme)
 
   // Apply theme to document on mount and when theme changes

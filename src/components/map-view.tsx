@@ -5,11 +5,16 @@
  * User pans/zooms the map, and Excalidraw follows.
  */
 
-import type { MapViewState } from '../types'
 import type { ViewStateChangeEvent } from '@vis.gl/react-maplibre'
+import type { StyleSpecification } from 'maplibre-gl'
+
 import { Map } from '@vis.gl/react-maplibre'
 import { memo, useCallback, useMemo } from 'react'
-import { DEFAULT_CONFIG } from '../lib/constants'
+
+import type { MapViewState } from '../types'
+
+import { DEFAULT_CONFIG, MAP_STYLES } from '../lib/constants'
+
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 export interface MapViewProps {
@@ -17,8 +22,8 @@ export interface MapViewProps {
   viewState: MapViewState
   /** Callback when map view changes (user interaction) */
   onViewChange: (viewState: MapViewState) => void
-  /** Map tile style URL */
-  mapStyle?: string
+  /** Map tile style URL or style specification object */
+  mapStyle?: string | StyleSpecification
   /** Whether map interactions are enabled */
   interactive?: boolean
 }
@@ -27,12 +32,12 @@ export interface MapViewProps {
  * MapView renders a MapLibre map that can be interactively controlled.
  * When the user pans or zooms, it reports the new view state.
  */
-function MapViewComponent({
+const MapViewComponent = ({
   viewState,
   onViewChange,
-  mapStyle = DEFAULT_CONFIG.mapStyle,
+  mapStyle = MAP_STYLES[DEFAULT_CONFIG.defaultMapStyle].style,
   interactive = true,
-}: MapViewProps) {
+}: MapViewProps) => {
   const style = useMemo(() => ({
     width: '100%',
     height: '100%',

@@ -8,11 +8,13 @@
  * - Drawings stay fixed in geographic space
  */
 
-import type { CanvasViewState, MapViewState } from './types'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ExcalidrawCanvas } from './components/ExcalidrawCanvas'
-import { MapView } from './components/MapView'
-import { useTheme } from './hooks/useTheme'
+
+import type { CanvasViewState, MapViewState } from './types'
+
+import { ExcalidrawCanvas } from './components/excalidraw-canvas'
+import { MapView } from './components/map-view'
+import { useTheme } from './hooks/use-theme'
 import { DEFAULT_CONFIG, MAP_STYLES, TILE_SIZE } from './lib/constants'
 import { lngLatToMercator, mapToCanvasView, mercatorToLngLat } from './lib/coordinates'
 
@@ -21,7 +23,7 @@ const ZOOM_SENSITIVITY = 0.01
 // Pan speed multiplier (lower = slower panning)
 const PAN_SPEED = 0.5
 
-function App() {
+const App = () => {
   // Theme management
   const { theme, toggleTheme } = useTheme()
 
@@ -48,7 +50,7 @@ function App() {
   const hasAutoLocatedRef = useRef(false)
 
   // Get map style based on current theme
-  const mapStyle = theme === 'dark' ? MAP_STYLES.dark : MAP_STYLES.light
+  const mapStyle = theme === 'dark' ? MAP_STYLES.dark.style : MAP_STYLES.light.style
 
   // Auto-jump to user location on first load (prompts for permission if needed)
   useEffect(() => {
@@ -85,7 +87,7 @@ function App() {
   // Jump to user's current location
   const handleLocateMe = useCallback(() => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser')
+      console.error('Geolocation is not supported by this browser')
       return
     }
 
@@ -101,8 +103,7 @@ function App() {
         setIsLocating(false)
       },
       (error) => {
-        console.error('Geolocation error:', error)
-        alert('Unable to get your location. Please check your browser permissions.')
+        console.error('Geolocation error:', error.message)
         setIsLocating(false)
       },
       { enableHighAccuracy: true, timeout: 10000 },
