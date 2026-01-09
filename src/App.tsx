@@ -1,91 +1,195 @@
-import type { ViewState } from '@vis.gl/react-maplibre'
-import { Map } from '@vis.gl/react-maplibre'
-import { memo, useCallback, useRef, useState, useMemo } from 'react'
-import ExcalidrawWrapper from './components/Excalidraw'
-import 'maplibre-gl/dist/maplibre-gl.css'
+/**
+ * App - Main application component.
+ *
+ * Navigation model:
+ * - Middle mouse button (scroll wheel drag): Pan the map
+ * - Ctrl + scroll wheel: Zoom the map
+ * - All other interactions: Draw on Excalidraw canvas
+ * - Drawings stay fixed in geographic space
+ */
 
-type MapView = Pick<ViewState, 'latitude' | 'longitude' | 'zoom'>
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ExcalidrawCanvas } from './components/ExcalidrawCanvas'
+import { MapView } from './components/MapView'
+import { DEFAULT_CONFIG, TILE_SIZE } from './lib/constants'
+import { mapToCanvasView, lngLatToMercator, mercatorToLngLat } from './lib/coordinates'
+import type { CanvasViewState, MapViewState } from './types'
 
-const initialMapViewState: MapView = {
-  latitude: 50.08,
-  longitude: 8.237,
-  zoom: 14,
-}
-
-const MemoizedExcalidrawWrapper = memo(ExcalidrawWrapper)
-
-interface CanvasView {
-  x: number
-  y: number
-  zoom: number
-}
-
-function calculateNewMapView(currentMapView: MapView, newCanvasView: CanvasView): MapView {
-  const COORDS_RATE = 0.00005
-  const ZOOM_RATE = 1
-  return {
-    longitude: currentMapView.longitude - newCanvasView.x * COORDS_RATE,
-    latitude: currentMapView.latitude + newCanvasView.y * COORDS_RATE,
-    zoom: initialMapViewState.zoom * newCanvasView.zoom * ZOOM_RATE,
-  }
-}
+// Pixels per zoom level for scroll wheel zoom
+const ZOOM_SENSITIVITY = 0.01
+// Pan speed multiplier (lower = slower panning)
+const PAN_SPEED = 0.5
 
 function App() {
-  const [mapViewState, setMapViewState] = useState<MapView>(initialMapViewState)
-  const canvasView = useRef<CanvasView>({ x: 0, y: 0, zoom: 1 })
+  // Map is source of truth
+  const [mapView, setMapView] = useState<MapViewState>({
+    lng: DEFAULT_CONFIG.initialCenter.lng,
+    lat: DEFAULT_CONFIG.initialCenter.lat,
+    zoom: DEFAULT_CONFIG.baseMapZoom,
+  })
 
-  const handleCanvasChange = useCallback((newCanvasView: CanvasView) => {
-    canvasView.current = newCanvasView
-    const newMapViewState = calculateNewMapView(mapViewState, newCanvasView)
-    setMapViewState(newMapViewState)
-  }, [mapViewState])
+  // Track middle mouse panning state
+  const isPanningRef = useRef(false)
+  const lastMousePosRef = useRef({ x: 0, y: 0 })
+  
+  // Keep a ref to current mapView for use in event handlers
+  const mapViewRef = useRef(mapView)
+  mapViewRef.current = mapView
+  
+  // Track viewport size
+  const [viewportSize, setViewportSize] = useState({ width: window.innerWidth, height: window.innerHeight })
 
-  const handleMapMove = useCallback((viewStateEvent: { viewState: MapView }) => {
-    setMapViewState(viewStateEvent.viewState)
+  // Handle middle mouse button for panning
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      // Middle mouse button (button 1)
+      if (e.button === 1) {
+        e.preventDefault()
+        e.stopPropagation()
+        isPanningRef.current = true
+        lastMousePosRef.current = { x: e.clientX, y: e.clientY }
+      }
+    }
+    
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!isPanningRef.current) return
+      
+      const deltaX = e.clientX - lastMousePosRef.current.x
+      const deltaY = e.clientY - lastMousePosRef.current.y
+      lastMousePosRef.current = { x: e.clientX, y: e.clientY }
+      
+      // Skip tiny movements
+      if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1) return
+      
+      // Use ref to get current zoom level
+      const currentZoom = mapViewRef.current.zoom
+      
+      // Convert pixel delta to mercator delta
+      // World size in pixels at current zoom level
+      const worldSize = TILE_SIZE * Math.pow(2, currentZoom)
+      
+      // Pixel movement as fraction of world (scaled by PAN_SPEED)
+      const mercatorDeltaX = (deltaX / worldSize) * PAN_SPEED
+      const mercatorDeltaY = (deltaY / worldSize) * PAN_SPEED
+      
+      setMapView(prev => {
+        // Get current position in mercator
+        const currentMercator = lngLatToMercator({ lng: prev.lng, lat: prev.lat })
+        
+        // Apply delta (negative because dragging right should move map left)
+        const newMercator = {
+          x: currentMercator.x - mercatorDeltaX,
+          y: currentMercator.y - mercatorDeltaY,
+        }
+        
+        // Convert back to lng/lat
+        const newLngLat = mercatorToLngLat(newMercator)
+        
+        return {
+          ...prev,
+          lng: newLngLat.lng,
+          lat: newLngLat.lat,
+        }
+      })
+    }
+    
+    const handlePointerUp = (e: PointerEvent) => {
+      if (e.button === 1) {
+        isPanningRef.current = false
+      }
+    }
+    
+    // Also handle pointer leaving the window
+    const handlePointerLeave = () => {
+      isPanningRef.current = false
+    }
+
+    // Use capture phase on document to intercept before anything else
+    document.addEventListener('pointerdown', handlePointerDown, { capture: true })
+    document.addEventListener('pointermove', handlePointerMove, { capture: true })
+    document.addEventListener('pointerup', handlePointerUp, { capture: true })
+    document.addEventListener('pointerleave', handlePointerLeave)
+    
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, { capture: true })
+      document.removeEventListener('pointermove', handlePointerMove, { capture: true })
+      document.removeEventListener('pointerup', handlePointerUp, { capture: true })
+      document.removeEventListener('pointerleave', handlePointerLeave)
+    }
+  }, [])  // No dependencies - handlers use refs
+
+  // Handle Ctrl+scroll for zooming
+  useEffect(() => {
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) {
+        e.preventDefault()
+        
+        // Zoom in/out based on scroll direction
+        const zoomDelta = -e.deltaY * ZOOM_SENSITIVITY
+        
+        setMapView(prev => ({
+          ...prev,
+          zoom: Math.max(1, Math.min(20, prev.zoom + zoomDelta)),
+        }))
+      }
+    }
+
+    // Must use { passive: false } to allow preventDefault
+    window.addEventListener('wheel', handleWheel, { passive: false })
+    
+    return () => {
+      window.removeEventListener('wheel', handleWheel)
+    }
   }, [])
 
-  const mapStyle = useMemo(() => ({
-    width: '100%',
-    height: '100%'
-  }), [])
+  // Track viewport resize
+  useEffect(() => {
+    const handleResize = () => {
+      setViewportSize({ width: window.innerWidth, height: window.innerHeight })
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
 
-  const debugInfo = useMemo(() => (
-    <div className="absolute bottom-0 right-0 bg-gray-50 opacity-70 z-40">
-      <p>
-        Canvas: x: {canvasView.current.x}, y: {canvasView.current.y}, zoom: {canvasView.current.zoom}
-      </p>
-      <p>
-        Map: lat: {mapViewState.latitude}, lon: {mapViewState.longitude}, zoom: {mapViewState.zoom}
-      </p>
-    </div>
-  ), [mapViewState])
+  // Pre-calculate anchor point
+  const anchorMercator = lngLatToMercator(DEFAULT_CONFIG.initialCenter)
+
+  // Calculate canvas state from map state (with viewport size for proper centering)
+  const canvasView: CanvasViewState = mapToCanvasView(
+    mapView,
+    anchorMercator,
+    DEFAULT_CONFIG.baseMapZoom,
+    viewportSize,
+  )
+
+  // Handle map movement (not used in this model, but kept for potential future use)
+  const handleMapChange = useCallback((newMapView: MapViewState) => {
+    setMapView(newMapView)
+  }, [])
 
   return (
-    <div className="w-screen h-screen">
-      <h1 className="text-2xl bg-red-500 absolute z-60">
-        Excalidraw + Maplibre Proof of Concept - Pre Alpha -
-        {' '}
-        <a
-          className="underline"
-          target="_blank"
-          rel="noreferrer noopener"
-          href="https://github.com/AnsgarH1/mapscalidraw-poc"
-        >
-          GitHub
-        </a>
-      </h1>
-      <div className="absolute top-0 left-0 w-full h-full z-20">
-        <MemoizedExcalidrawWrapper onCanvasChange={handleCanvasChange} />
+    <div className="w-screen h-screen relative">
+      {/* Excalidraw overlay (z-20) - always receives pointer events for drawing */}
+      <div className="absolute inset-0 z-20">
+        <ExcalidrawCanvas viewState={canvasView} />
       </div>
-      {debugInfo}
-      <div className="w-full h-full bg-blue-950 z-10 custom-styles">
-        <Map
-          {...mapViewState}
-          initialViewState={initialMapViewState}
-          onMove={handleMapMove}
-          style={mapStyle}
-          mapStyle="https://tiles.openfreemap.org/styles/positron"
+
+      {/* Map layer (z-10) - purely visual, no interaction */}
+      <div className="absolute inset-0 z-10 pointer-events-none">
+        <MapView
+          viewState={mapView}
+          onViewChange={handleMapChange}
+          interactive={false}
         />
+      </div>
+
+      {/* Debug info */}
+      <div className="absolute bottom-2 right-2 bg-white/90 p-3 rounded shadow z-50 text-xs font-mono">
+        <div className="mb-2 text-gray-600">
+          Pan: middle mouse | Zoom: Ctrl+scroll
+        </div>
+        <div>Map: ({mapView.lng.toFixed(4)}, {mapView.lat.toFixed(4)}) z{mapView.zoom.toFixed(1)}</div>
+        <div>Canvas: ({canvasView.scrollX.toFixed(0)}, {canvasView.scrollY.toFixed(0)}) z{canvasView.zoom.toFixed(2)}</div>
       </div>
     </div>
   )
