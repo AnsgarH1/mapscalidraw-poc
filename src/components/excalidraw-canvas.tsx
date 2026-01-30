@@ -18,8 +18,8 @@ import { Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
 import { HelpCircle, Locate, LocateFixed, Moon, Move, Sun, ZoomIn } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Theme } from '../hooks/use-theme'
-import type { CanvasViewState } from '../types'
+import { useTheme } from '@/hooks/use-theme'
+import { useCanvasView, useMapStore } from '@/stores'
 
 const STORAGE_KEY = 'mapscalidraw-elements'
 const STORAGE_KEY_FILES = 'mapscalidraw-files'
@@ -128,18 +128,6 @@ const getElementsBoundingBox = (elements: readonly ExcalidrawElement[]): {
 }
 
 export interface ExcalidrawCanvasProps {
-  /** Target viewport state (controlled by map) */
-  viewState: CanvasViewState
-  /** Current theme */
-  theme: Theme
-  /** Callback to toggle theme */
-  onToggleTheme?: () => void
-  /** Callback to locate user */
-  onLocateUser?: () => void
-  /** Whether currently locating */
-  isLocating?: boolean
-  /** Callback to scroll to content - receives canvas center coordinates */
-  onScrollToContent?: (canvasCenterX: number, canvasCenterY: number) => void
   /** Callback when user changes viewport via hand tool (deltaX, deltaY in canvas coords) */
   onViewportChangeByUser?: (deltaX: number, deltaY: number) => void
   /** Callback when active tool changes */
@@ -151,24 +139,23 @@ export interface ExcalidrawCanvasProps {
  * Its viewport is controlled externally (by the map).
  */
 const ExcalidrawCanvasComponent = ({
-  viewState,
-  theme,
-  onToggleTheme,
-  onLocateUser,
-  isLocating,
-  onScrollToContent,
   onViewportChangeByUser,
   onToolChange,
 }: ExcalidrawCanvasProps) => {
   const [excalidrawApi, setExcalidrawApi] = useState<ExcalidrawImperativeAPI>()
   const excalidrawApiRef = useRef<ExcalidrawImperativeAPI | undefined>(undefined)
-  const lastViewStateRef = useRef<CanvasViewState | null>(null) // Start null to force initial sync
+  const lastViewStateRef = useRef<ReturnType<typeof useCanvasView> | null>(null)
   const lastToolRef = useRef<string>('selection')
-  const isUpdatingFromPropsRef = useRef(false) // Prevent feedback loop
+  const isUpdatingFromPropsRef = useRef(false)
   const updateFromPropsTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const containerRef = useRef<HTMLDivElement>(null)
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [showHelp, setShowHelp] = useState(false)
+
+  // Get state from stores
+  const { theme, toggleTheme } = useTheme()
+  const mapStore = useMapStore()
+  const canvasView = useCanvasView()
 
   // Keep ref in sync with state
   useEffect(() => {
@@ -183,51 +170,50 @@ const ExcalidrawCanvasComponent = ({
       elements: savedElements || [],
       files: savedFiles || undefined,
       appState: {
-        viewBackgroundColor: '#ffffff00', // Fully transparent
-        scrolledOutside: false, // Hide default scroll-to-content button
+        viewBackgroundColor: '#ffffff00',
+        scrolledOutside: false,
       },
     }
   }, [])
 
-  // Update Excalidraw viewport when viewState prop changes
+  // Update Excalidraw viewport when canvas view changes
   useEffect(() => {
     if (!excalidrawApi)
       return
 
-    // Check if view actually changed (skip check on first sync when lastViewStateRef is null)
+    // Check if view actually changed
     const last = lastViewStateRef.current
     if (
       last !== null
-      && last.scrollX === viewState.scrollX
-      && last.scrollY === viewState.scrollY
-      && last.zoom === viewState.zoom
+      && last.scrollX === canvasView.scrollX
+      && last.scrollY === canvasView.scrollY
+      && last.zoom === canvasView.zoom
     ) {
       return
     }
 
-    lastViewStateRef.current = viewState
+    lastViewStateRef.current = canvasView
 
     // Set flag to prevent handleChange from treating this as user input
     isUpdatingFromPropsRef.current = true
 
     // Calculate zoom-adjusted stroke width and font size
-    // This keeps the visual size consistent regardless of zoom level
-    const adjustedStrokeWidth = Math.max(MIN_STROKE_WIDTH, BASE_STROKE_WIDTH / viewState.zoom)
-    const adjustedFontSize = Math.max(MIN_FONT_SIZE, Math.round(BASE_FONT_SIZE / viewState.zoom))
+    const adjustedStrokeWidth = Math.max(MIN_STROKE_WIDTH, BASE_STROKE_WIDTH / canvasView.zoom)
+    const adjustedFontSize = Math.max(MIN_FONT_SIZE, Math.round(BASE_FONT_SIZE / canvasView.zoom))
 
     // Update Excalidraw's viewport and drawing settings
     excalidrawApi.updateScene({
       appState: {
-        scrollX: viewState.scrollX,
-        scrollY: viewState.scrollY,
-        zoom: { value: viewState.zoom as AppState['zoom']['value'] },
-        scrolledOutside: false, // Hide default scroll-to-content button
+        scrollX: canvasView.scrollX,
+        scrollY: canvasView.scrollY,
+        zoom: { value: canvasView.zoom as AppState['zoom']['value'] },
+        scrolledOutside: false,
         currentItemStrokeWidth: adjustedStrokeWidth,
         currentItemFontSize: adjustedFontSize,
       },
     })
 
-    // Clear flag after a short delay to allow Excalidraw to process the update
+    // Clear flag after a short delay
     if (updateFromPropsTimeoutRef.current) {
       clearTimeout(updateFromPropsTimeoutRef.current)
     }
@@ -235,19 +221,17 @@ const ExcalidrawCanvasComponent = ({
       isUpdatingFromPropsRef.current = false
     }, 50)
 
-    // Cleanup: clear timeout if component unmounts or dependencies change
     return () => {
       if (updateFromPropsTimeoutRef.current) {
         clearTimeout(updateFromPropsTimeoutRef.current)
       }
     }
-  }, [excalidrawApi, viewState])
+  }, [excalidrawApi, canvasView])
 
-  // Handle changes from Excalidraw - save to local storage and lock viewport
-  // Using stable callback that reads from refs to avoid resubscribing
+  // Handle changes from Excalidraw
   const handleChange = useCallback(
     (elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
-      // Debounce saving to local storage (300ms delay)
+      // Debounce saving to local storage
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current)
       }
@@ -273,47 +257,42 @@ const ExcalidrawCanvasComponent = ({
       if (!target)
         return
 
-      // Check if Excalidraw changed the viewport (not us)
+      // Check if Excalidraw changed the viewport
       const deltaX = appState.scrollX - target.scrollX
       const deltaY = appState.scrollY - target.scrollY
       const zoomChanged = Math.abs(appState.zoom.value - target.zoom) > 0.001
       const viewportChanged = Math.abs(deltaX) > 0.1 || Math.abs(deltaY) > 0.1 || zoomChanged
 
-      // If hand tool caused viewport change, propagate to map instead of reverting
-      // But skip if we're currently updating from props (prevents infinite loop)
+      // If hand tool caused viewport change, propagate to map
       if (viewportChanged && currentTool === 'hand' && !zoomChanged && !isUpdatingFromPropsRef.current) {
         onViewportChangeByUser?.(deltaX, deltaY)
         return
       }
 
-      // Always hide the default "scroll back to content" button since we have our own
-      // and revert viewport if changed (unless it was from hand tool, handled above)
+      // Revert viewport if changed (unless from hand tool)
       if (viewportChanged || appState.scrolledOutside) {
         api.updateScene({
           appState: {
             scrollX: target.scrollX,
             scrollY: target.scrollY,
             zoom: { value: target.zoom as AppState['zoom']['value'] },
-            scrolledOutside: false, // Hide default scroll-to-content button
+            scrolledOutside: false,
           },
         })
       }
     },
-    [onToolChange, onViewportChangeByUser], // Dependencies for callbacks
+    [onToolChange, onViewportChangeByUser],
   )
 
-  // Register the onChange handler when API is available
+  // Register the onChange handler
   useEffect(() => {
     if (!excalidrawApi)
       return
 
-    // Subscribe to changes and store unsubscribe function
     const unsubscribe = excalidrawApi.onChange(handleChange)
 
-    // Cleanup: unsubscribe when component unmounts or dependencies change
     return () => {
       unsubscribe()
-      // Clear any pending save timeout
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current)
       }
@@ -324,18 +303,18 @@ const ExcalidrawCanvasComponent = ({
     setExcalidrawApi(api)
   }, [])
 
-  // Handle scroll to content - calculate bounding box and call parent callback
+  // Handle scroll to content
   const handleScrollToContent = useCallback(() => {
-    if (!excalidrawApi || !onScrollToContent)
+    if (!excalidrawApi)
       return
 
     const elements = excalidrawApi.getSceneElements()
     const boundingBox = getElementsBoundingBox(elements)
 
     if (boundingBox) {
-      onScrollToContent(boundingBox.centerX, boundingBox.centerY)
+      mapStore.scrollToCanvasPoint(boundingBox.centerX, boundingBox.centerY)
     }
-  }, [excalidrawApi, onScrollToContent])
+  }, [excalidrawApi, mapStore])
 
   // Render help tooltip in top right
   const renderTopRightUI = useCallback(() => {
@@ -414,7 +393,7 @@ const ExcalidrawCanvasComponent = ({
           <MainMenu.DefaultItems.ChangeCanvasBackground />
           <MainMenu.Item
             icon={theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            onSelect={() => onToggleTheme?.()}
+            onSelect={() => toggleTheme()}
           >
             {theme === 'dark' ? 'Light mode' : 'Dark mode'}
           </MainMenu.Item>
@@ -427,9 +406,9 @@ const ExcalidrawCanvasComponent = ({
           </MainMenu.Item>
           <MainMenu.Item
             icon={<LocateFixed className="w-4 h-4" />}
-            onSelect={() => onLocateUser?.()}
+            onSelect={() => mapStore.locateUser()}
           >
-            {isLocating ? 'Locating...' : 'Go to my location'}
+            {mapStore.isLocating ? 'Locating...' : 'Go to my location'}
           </MainMenu.Item>
           <MainMenu.Separator />
           <MainMenu.DefaultItems.Help />
