@@ -3,7 +3,10 @@
  *
  * Navigation model:
  * - Middle mouse button (scroll wheel drag): Pan the map
+ * - Hand tool + drag: Pan the map
+ * - Touchpad two-finger drag: Pan the map
  * - Ctrl + scroll wheel: Zoom the map
+ * - Touchpad pinch: Zoom the map
  * - All other interactions: Draw on Excalidraw canvas
  * - Drawings stay fixed in geographic space
  */
@@ -20,8 +23,10 @@ import { lngLatToMercator, mapToCanvasView, mercatorToLngLat } from './lib/coord
 
 // Pixels per zoom level for scroll wheel zoom
 const ZOOM_SENSITIVITY = 0.01
-// Pan speed multiplier (lower = slower panning)
+// Pan speed multiplier for mouse drag (lower = slower panning)
 const PAN_SPEED = 0.5
+// Pan speed multiplier for touchpad (higher = more responsive)
+const TOUCHPAD_PAN_SPEED = 0.8
 
 const App = () => {
   // Theme management
@@ -37,6 +42,10 @@ const App = () => {
   // Track middle mouse panning state
   const isPanningRef = useRef(false)
   const lastMousePosRef = useRef({ x: 0, y: 0 })
+
+  // Track hand tool panning state
+  const isHandPanningRef = useRef(false)
+  const [activeTool, setActiveTool] = useState('selection')
 
   // Keep a ref to current mapView for use in event handlers
   const mapViewRef = useRef(mapView)
@@ -110,7 +119,7 @@ const App = () => {
     )
   }, [])
 
-  // Handle middle mouse button for panning
+  // Handle middle mouse button and hand tool for panning
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
       // Middle mouse button (button 1)
@@ -120,10 +129,17 @@ const App = () => {
         isPanningRef.current = true
         lastMousePosRef.current = { x: e.clientX, y: e.clientY }
       }
+      // Left mouse button (button 0) when hand tool is active
+      else if (e.button === 0 && activeTool === 'hand') {
+        e.preventDefault()
+        e.stopPropagation()
+        isHandPanningRef.current = true
+        lastMousePosRef.current = { x: e.clientX, y: e.clientY }
+      }
     }
 
     const handlePointerMove = (e: PointerEvent) => {
-      if (!isPanningRef.current)
+      if (!isPanningRef.current && !isHandPanningRef.current)
         return
 
       const deltaX = e.clientX - lastMousePosRef.current.x
@@ -141,9 +157,12 @@ const App = () => {
       // World size in pixels at current zoom level
       const worldSize = TILE_SIZE * 2 ** currentZoom
 
-      // Pixel movement as fraction of world (scaled by PAN_SPEED)
-      const mercatorDeltaX = (deltaX / worldSize) * PAN_SPEED
-      const mercatorDeltaY = (deltaY / worldSize) * PAN_SPEED
+      // Use appropriate pan speed based on panning type
+      const speed = isHandPanningRef.current ? PAN_SPEED : PAN_SPEED
+
+      // Pixel movement as fraction of world (scaled by speed)
+      const mercatorDeltaX = (deltaX / worldSize) * speed
+      const mercatorDeltaY = (deltaY / worldSize) * speed
 
       setMapView((prev) => {
         // Get current position in mercator
@@ -170,11 +189,15 @@ const App = () => {
       if (e.button === 1) {
         isPanningRef.current = false
       }
+      else if (e.button === 0) {
+        isHandPanningRef.current = false
+      }
     }
 
     // Also handle pointer leaving the window
     const handlePointerLeave = () => {
       isPanningRef.current = false
+      isHandPanningRef.current = false
     }
 
     // Use capture phase on document to intercept before anything else
@@ -189,12 +212,13 @@ const App = () => {
       document.removeEventListener('pointerup', handlePointerUp, { capture: true })
       document.removeEventListener('pointerleave', handlePointerLeave)
     }
-  }, []) // No dependencies - handlers use refs
+  }, [activeTool]) // Re-subscribe when activeTool changes
 
-  // Handle Ctrl+scroll for zooming
+  // Handle Ctrl+scroll for zooming and touchpad pan (two-finger drag)
   useEffect(() => {
     const handleWheel = (e: WheelEvent) => {
       if (e.ctrlKey) {
+        // Zoom with Ctrl+scroll
         e.preventDefault()
 
         // Zoom in/out based on scroll direction
@@ -204,6 +228,41 @@ const App = () => {
           ...prev,
           zoom: Math.max(1, Math.min(20, prev.zoom + zoomDelta)),
         }))
+      }
+      else if (e.deltaX !== 0 || e.deltaY !== 0) {
+        // Touchpad two-finger drag (pan)
+        // Only handle if not from an input element
+        const target = e.target as HTMLElement
+        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+          return
+        }
+
+        e.preventDefault()
+
+        const currentZoom = mapViewRef.current.zoom
+        const worldSize = TILE_SIZE * 2 ** currentZoom
+
+        // Convert wheel delta to mercator delta
+        // Note: deltaY is negative when scrolling down (panning up on map)
+        const mercatorDeltaX = (e.deltaX / worldSize) * TOUCHPAD_PAN_SPEED
+        const mercatorDeltaY = (e.deltaY / worldSize) * TOUCHPAD_PAN_SPEED
+
+        setMapView((prev) => {
+          const currentMercator = lngLatToMercator({ lng: prev.lng, lat: prev.lat })
+
+          const newMercator = {
+            x: currentMercator.x + mercatorDeltaX,
+            y: currentMercator.y + mercatorDeltaY,
+          }
+
+          const newLngLat = mercatorToLngLat(newMercator)
+
+          return {
+            ...prev,
+            lng: newLngLat.lng,
+            lat: newLngLat.lat,
+          }
+        })
       }
     }
 
@@ -261,6 +320,41 @@ const App = () => {
     setMapView(newMapView)
   }, [])
 
+  // Handle tool change from Excalidraw
+  const handleToolChange = useCallback((toolType: string) => {
+    setActiveTool(toolType)
+  }, [])
+
+  // Handle viewport change from Excalidraw hand tool
+  const handleViewportChangeByUser = useCallback((deltaX: number, deltaY: number) => {
+    // Convert canvas delta to map movement
+    // Canvas scrollX/scrollY delta needs to be converted to mercator delta
+    const panScale = 0.5 // Matches the scale used in coordinates.ts
+    const baseWorldSize = TILE_SIZE * 2 ** DEFAULT_CONFIG.baseMapZoom
+
+    // Convert canvas coordinates back to mercator
+    // Formula: mercatorDelta = canvasDelta * panScale / baseWorldSize
+    const mercatorDeltaX = (deltaX * panScale) / baseWorldSize
+    const mercatorDeltaY = (deltaY * panScale) / baseWorldSize
+
+    setMapView((prev) => {
+      const currentMercator = lngLatToMercator({ lng: prev.lng, lat: prev.lat })
+
+      const newMercator = {
+        x: currentMercator.x - mercatorDeltaX,
+        y: currentMercator.y - mercatorDeltaY,
+      }
+
+      const newLngLat = mercatorToLngLat(newMercator)
+
+      return {
+        ...prev,
+        lng: newLngLat.lng,
+        lat: newLngLat.lat,
+      }
+    })
+  }, [])
+
   return (
     <div className="w-screen h-screen relative">
       {/* Excalidraw overlay (z-20) - always receives pointer events for drawing */}
@@ -272,6 +366,8 @@ const App = () => {
           onLocateUser={handleLocateMe}
           isLocating={isLocating}
           onScrollToContent={handleScrollToContent}
+          onToolChange={handleToolChange}
+          onViewportChangeByUser={handleViewportChangeByUser}
         />
       </div>
 

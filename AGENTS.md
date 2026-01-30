@@ -27,6 +27,7 @@ pnpm lint             # ESLint with auto-fix (eslint --fix)
 # Preview production build
 pnpm preview          # Preview built app
 ```
+**Note:** Always assume a dev server is already running.
 
 **Note:** No test framework is configured. If adding tests, consider Vitest (Vite-native).
 
@@ -158,7 +159,7 @@ src/
 
 ## UI Components
 
-This project uses [shadcn/ui](https://ui.shadcn.com/) with the "new-york" style.
+This project uses [shadcn/ui](https://ui.shadcn.com/) with a custom generated theme.
 Add components via: `pnpm dlx shadcn@latest add <component>`
 
 ### Excalidraw UI Customization

@@ -140,6 +140,10 @@ export interface ExcalidrawCanvasProps {
   isLocating?: boolean
   /** Callback to scroll to content - receives canvas center coordinates */
   onScrollToContent?: (canvasCenterX: number, canvasCenterY: number) => void
+  /** Callback when user changes viewport via hand tool (deltaX, deltaY in canvas coords) */
+  onViewportChangeByUser?: (deltaX: number, deltaY: number) => void
+  /** Callback when active tool changes */
+  onToolChange?: (toolType: string) => void
 }
 
 /**
@@ -153,10 +157,15 @@ const ExcalidrawCanvasComponent = ({
   onLocateUser,
   isLocating,
   onScrollToContent,
+  onViewportChangeByUser,
+  onToolChange,
 }: ExcalidrawCanvasProps) => {
   const [excalidrawApi, setExcalidrawApi] = useState<ExcalidrawImperativeAPI>()
   const excalidrawApiRef = useRef<ExcalidrawImperativeAPI | undefined>(undefined)
   const lastViewStateRef = useRef<CanvasViewState | null>(null) // Start null to force initial sync
+  const lastToolRef = useRef<string>('selection')
+  const isUpdatingFromPropsRef = useRef(false) // Prevent feedback loop
+  const updateFromPropsTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const containerRef = useRef<HTMLDivElement>(null)
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [showHelp, setShowHelp] = useState(false)
@@ -198,6 +207,9 @@ const ExcalidrawCanvasComponent = ({
 
     lastViewStateRef.current = viewState
 
+    // Set flag to prevent handleChange from treating this as user input
+    isUpdatingFromPropsRef.current = true
+
     // Calculate zoom-adjusted stroke width and font size
     // This keeps the visual size consistent regardless of zoom level
     const adjustedStrokeWidth = Math.max(MIN_STROKE_WIDTH, BASE_STROKE_WIDTH / viewState.zoom)
@@ -214,6 +226,21 @@ const ExcalidrawCanvasComponent = ({
         currentItemFontSize: adjustedFontSize,
       },
     })
+
+    // Clear flag after a short delay to allow Excalidraw to process the update
+    if (updateFromPropsTimeoutRef.current) {
+      clearTimeout(updateFromPropsTimeoutRef.current)
+    }
+    updateFromPropsTimeoutRef.current = setTimeout(() => {
+      isUpdatingFromPropsRef.current = false
+    }, 50)
+
+    // Cleanup: clear timeout if component unmounts or dependencies change
+    return () => {
+      if (updateFromPropsTimeoutRef.current) {
+        clearTimeout(updateFromPropsTimeoutRef.current)
+      }
+    }
   }, [excalidrawApi, viewState])
 
   // Handle changes from Excalidraw - save to local storage and lock viewport
@@ -235,18 +262,32 @@ const ExcalidrawCanvasComponent = ({
       if (!api)
         return
 
+      // Track tool changes
+      const currentTool = appState.activeTool.type
+      if (currentTool !== lastToolRef.current) {
+        lastToolRef.current = currentTool
+        onToolChange?.(currentTool)
+      }
+
       const target = lastViewStateRef.current
       if (!target)
         return
 
       // Check if Excalidraw changed the viewport (not us)
-      const viewportChanged
-        = Math.abs(appState.scrollX - target.scrollX) > 0.1
-          || Math.abs(appState.scrollY - target.scrollY) > 0.1
-          || Math.abs(appState.zoom.value - target.zoom) > 0.001
+      const deltaX = appState.scrollX - target.scrollX
+      const deltaY = appState.scrollY - target.scrollY
+      const zoomChanged = Math.abs(appState.zoom.value - target.zoom) > 0.001
+      const viewportChanged = Math.abs(deltaX) > 0.1 || Math.abs(deltaY) > 0.1 || zoomChanged
+
+      // If hand tool caused viewport change, propagate to map instead of reverting
+      // But skip if we're currently updating from props (prevents infinite loop)
+      if (viewportChanged && currentTool === 'hand' && !zoomChanged && !isUpdatingFromPropsRef.current) {
+        onViewportChangeByUser?.(deltaX, deltaY)
+        return
+      }
 
       // Always hide the default "scroll back to content" button since we have our own
-      // and revert viewport if changed
+      // and revert viewport if changed (unless it was from hand tool, handled above)
       if (viewportChanged || appState.scrolledOutside) {
         api.updateScene({
           appState: {
@@ -258,7 +299,7 @@ const ExcalidrawCanvasComponent = ({
         })
       }
     },
-    [], // No dependencies - uses refs for stable callback
+    [onToolChange, onViewportChangeByUser], // Dependencies for callbacks
   )
 
   // Register the onChange handler when API is available
@@ -314,7 +355,7 @@ const ExcalidrawCanvasComponent = ({
           <HelpCircle className={`w-5 h-5 ${isDark ? 'text-foreground' : 'text-gray-600'}`} />
         </button>
         {showHelp && (
-          <div className={`absolute top-12 right-0 rounded-lg shadow-lg border p-4 w-64 z-50 ${
+          <div className={`absolute top-12 right-0 rounded-lg shadow-lg border p-4 w-72 z-50 ${
             isDark
               ? 'bg-card border-border'
               : 'bg-white border-gray-200'
@@ -331,7 +372,7 @@ const ExcalidrawCanvasComponent = ({
                 </div>
                 <div className="text-sm">
                   <p className={`font-medium ${isDark ? 'text-foreground' : 'text-gray-900'}`}>Pan</p>
-                  <p className={isDark ? 'text-muted-foreground' : 'text-gray-500'}>Middle mouse drag</p>
+                  <p className={isDark ? 'text-muted-foreground' : 'text-gray-500'}>Middle mouse · Hand tool + drag · Touchpad two-finger</p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
@@ -343,7 +384,7 @@ const ExcalidrawCanvasComponent = ({
                 </div>
                 <div className="text-sm">
                   <p className={`font-medium ${isDark ? 'text-foreground' : 'text-gray-900'}`}>Zoom</p>
-                  <p className={isDark ? 'text-muted-foreground' : 'text-gray-500'}>Ctrl + scroll</p>
+                  <p className={isDark ? 'text-muted-foreground' : 'text-gray-500'}>Ctrl + scroll · Touchpad pinch</p>
                 </div>
               </div>
             </div>
