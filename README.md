@@ -9,7 +9,6 @@ A proof-of-concept drawing tool that combines [Excalidraw](https://excalidraw.co
 - **Dark/Light Mode** - Toggle between themes with matching map styles
 - **Auto-locate** - Automatically centers on your location (with permission)
 - **Persistent Drawings** - Drawings are saved to localStorage
-- **Export** - Export drawings as images via Excalidraw's built-in export
 
 ## Controls
 
@@ -42,7 +41,7 @@ pnpm build
 - **Excalidraw** - Drawing canvas
 - **MapLibre GL** / **react-maplibre** - Map rendering
 - **Tailwind CSS v4** + **shadcn/ui** - Styling
-- **OpenFreeMap Positron** (light) / **CartoDB Dark Matter** (dark) - Map tiles
+- **OpenFreeMap Positron** (light) / **CartoDB Dark Matter** (dark) 
 
 ## Project Status
 
@@ -52,9 +51,11 @@ This is an early proof-of-concept. Current state:
 - [x] Render interactive map layer
 - [x] Sync canvas viewport with map (pan & zoom)
 - [x] Geographic coordinate mapping
+- [x] Dark/light/satellite map styles
 - [x] Dark/light mode theming
 - [x] Persist drawings to localStorage
-- [ ] Export as image
+- [ ] Custom tiling server config
+- [ ] Export as image (via Excalidraw built-in, but including the map)
 - [ ] Add custom GeoJSON layers
 - [ ] Collaborative editing
 - [ ] Cloud storage for drawings

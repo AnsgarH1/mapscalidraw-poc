@@ -43,30 +43,8 @@ ESLint handles both linting AND formatting (no Prettier).
 - **2-space indentation**
 - **No trailing commas** in single-line, **trailing commas** in multi-line
 - **Max line length:** Not strictly enforced, but keep lines readable (~100-120 chars)
+- **Function style:** Use arrow functions (`const fn = () => {}`) instead of function declarations
 
-### Import Organization
-
-Imports are automatically sorted by ESLint. Follow this order:
-1. Type imports (with `type` keyword)
-2. External packages (react, libraries)
-3. Internal aliases (`@/...`)
-4. Relative imports (`../`, `./`)
-
-```typescript
-import type { CanvasViewState, MapViewState } from '../types'
-import { Map } from '@vis.gl/react-maplibre'
-import { memo, useCallback, useMemo } from 'react'
-import { DEFAULT_CONFIG } from '../lib/constants'
-import 'maplibre-gl/dist/maplibre-gl.css'
-```
-
-### TypeScript Guidelines
-
-- **Strict mode enabled** - No implicit any, strict null checks
-- **Use `interface` for object shapes**, `type` for unions/intersections
-- **Explicit return types** for exported functions
-- **Use `as const`** for literal objects that shouldn't be widened
-- **Prefer `type` imports** when importing only types
 
 ### Path Aliases
 
@@ -83,7 +61,7 @@ import { cn } from '@/lib/utils'
 |------|------------|---------|
 | Components | PascalCase | `ExcalidrawCanvas`, `MapView` |
 | Hooks | camelCase with `use` prefix | `useMapCanvasSync` |
-| Functions | camelCase | `canvasToMapView`, `handleChange` |
+| Functions | camelCase (arrow functions) | `const canvasToMapView = () => {}` |
 | Constants | SCREAMING_SNAKE_CASE | `TILE_SIZE`, `MAX_DEBUG_SAMPLES` |
 | Interfaces/Types | PascalCase | `MapViewState`, `SyncConfig` |
 | Files (components) | PascalCase.tsx | `ExcalidrawCanvas.tsx` |
@@ -92,6 +70,7 @@ import { cn } from '@/lib/utils'
 ### React Component Patterns
 
 - **Use `memo()` for components** receiving stable props
+- **Use arrow functions** for component definitions
 - **Export named component** at bottom of file
 - **Define props interface** with JSDoc comments
 - **Use `useCallback` and `useMemo`** for expensive computations and stable references
@@ -104,7 +83,7 @@ export interface MapViewProps {
   onViewChange: (viewState: MapViewState) => void
 }
 
-function MapViewComponent({ viewState, onViewChange }: MapViewProps) {
+const MapViewComponent = ({ viewState, onViewChange }: MapViewProps) => {
   const handleMove = useCallback((evt: ViewStateChangeEvent) => {
     onViewChange({
       lng: evt.viewState.longitude,
@@ -136,17 +115,34 @@ export const MapView = memo(MapViewComponent)
 
 ```
 src/
-├── components/          # React components
+├── components/          # React components (colocated structure)
 │   ├── ui/              # shadcn/ui components (auto-generated)
-│   ├── CalibrationCollector.tsx  # Dev tool for coordinate calibration
-│   ├── DebugPanel.tsx   # Dev tool for debugging map/canvas sync
-│   ├── ExcalidrawCanvas.tsx
-│   ├── MapView.tsx
+│   ├── excalidraw-canvas/     # Colocated feature folder
+│   │   ├── index.tsx            # Barrel export
+│   │   ├── excalidraw-canvas.tsx    # Main component
+│   │   ├── help-tooltip.tsx         # Sub-component
+│   │   ├── hooks/                   # Feature-specific hooks
+│   │   │   ├── index.ts
+│   │   │   ├── use-excalidraw-api.ts
+│   │   │   ├── use-excalidraw-events.ts
+│   │   │   ├── use-excalidraw-persistence.ts
+│   │   │   └── use-excalidraw-viewport-sync.ts
+│   │   └── utils/                   # Feature-specific utilities
+│   │       ├── index.ts
+│   │       ├── drawing-constants.ts
+│   │       ├── elements-utils.ts
+│   │       ├── local-storage.ts
+│   │       ├── storage-keys.ts
+│   │       └── ui-options.ts
+│   ├── map-view.tsx     # Simple components stay flat
 │   └── ...
-├── hooks/               # Custom React hooks
-│   ├── useMapCanvasSync.ts  # Map-canvas coordinate sync
-│   └── useTheme.ts      # Theme management (dark/light mode)
-├── lib/                 # Utilities and helpers
+├── hooks/               # ONLY shared/global hooks
+│   └── use-theme.ts     # Used by multiple components
+├── stores/              # Zustand stores
+│   ├── map-store.ts
+│   ├── ui-store.ts
+│   └── index.ts
+├── lib/                 # Global utilities (no React)
 │   ├── constants.ts     # App configuration (MAP_STYLES, DEFAULT_CONFIG)
 │   ├── coordinates.ts   # Geo/canvas math
 │   └── utils.ts         # General utilities (cn, etc.)
@@ -155,6 +151,37 @@ src/
 ├── App.tsx              # Main app component
 ├── main.tsx             # Entry point
 └── index.css            # Tailwind + theme + Excalidraw CSS overrides
+```
+
+## Component Colocation Guidelines
+
+When a component grows complex (>150 lines or multiple concerns), colocate related code:
+
+1. **Create a feature folder** named after the component (kebab-case)
+2. **Move the component** into the folder as `index.tsx` or `component-name.tsx`
+3. **Add hooks/ subfolder** for component-specific hooks (not shared)
+4. **Add utils/ subfolder** for pure functions and constants
+5. **Create barrel export** (index.ts) for clean imports
+
+### What Goes Where
+
+| Type | Location | Example |
+|------|----------|---------|
+| Shared hooks | `src/hooks/` | `use-theme.ts` (used by App + components) |
+| Component-specific hooks | `components/feature/hooks/` | `use-excalidraw-persistence.ts` |
+| Shared utilities | `src/lib/` | `coordinates.ts`, `constants.ts` |
+| Component-specific utilities | `components/feature/utils/` | `elements-utils.ts` |
+| Sub-components | `components/feature/` | `help-tooltip.tsx` |
+
+### Import Patterns
+
+```typescript
+// From outside the feature - use barrel export
+import { ExcalidrawCanvas } from '@/components/excalidraw-canvas'
+
+// Inside the feature - use relative imports
+import { useExcalidrawPersistence } from './hooks/use-excalidraw-persistence'
+import { getElementsBoundingBox } from './utils/elements-utils'
 ```
 
 ## UI Components
@@ -177,7 +204,7 @@ Also available via props:
 - `renderTopRightUI` - Render custom UI in top-right corner
 - `UIOptions` - Configure which default UI elements to show/hide
 
-See existing usage in `src/components/ExcalidrawCanvas.tsx` and the official docs:
+See existing usage in `src/components/excalidraw-canvas/` and the official docs:
 https://docs.excalidraw.com/docs/@excalidraw/excalidraw/api/children-components
 
 ## Theming
@@ -197,6 +224,7 @@ Use `useTheme()` hook from `src/hooks/useTheme.ts`:
 Map styles are defined in `src/lib/constants.ts`:
 - **Light:** OpenFreeMap Positron (clean, minimal)
 - **Dark:** CartoDB Dark Matter
+- **Satellite:** ESRI World Imagery
 
 ### Excalidraw Theming
 
@@ -214,6 +242,7 @@ Reference: https://docs.excalidraw.com/docs/@excalidraw/excalidraw/customizing-s
 - `maplibre-gl` / `@vis.gl/react-maplibre` - Map rendering
 - `tailwindcss` v4 with `@tailwindcss/vite`
 - `lucide-react` - Icons
+- `zustand` - State management
 
 ## IDE Setup
 
