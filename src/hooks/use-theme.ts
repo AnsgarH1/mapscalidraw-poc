@@ -7,6 +7,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
+import { useMapStore } from '@/stores'
+
 export type Theme = 'light' | 'dark'
 
 const STORAGE_KEY = 'mapscalidraw-theme'
@@ -69,6 +71,7 @@ export interface UseThemeReturn {
  */
 export const useTheme = (): UseThemeReturn => {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme)
+  const syncStyleWithTheme = useMapStore(state => state.syncStyleWithTheme)
 
   // Apply theme to document on mount and when theme changes
   useEffect(() => {
@@ -105,8 +108,11 @@ export const useTheme = (): UseThemeReturn => {
   }, [])
 
   const toggleTheme = useCallback(() => {
-    setTheme(theme === 'light' ? 'dark' : 'light')
-  }, [theme, setTheme])
+    const newTheme = theme === 'light' ? 'dark' : 'light'
+    setTheme(newTheme)
+    // Only sync tile server with theme when explicitly toggling
+    syncStyleWithTheme(newTheme)
+  }, [theme, setTheme, syncStyleWithTheme])
 
   return {
     theme,

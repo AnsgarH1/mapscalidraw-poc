@@ -6,7 +6,8 @@
  */
 
 import { Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
-import { Locate, LocateFixed, Moon, Sun } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
+import { Locate, LocateFixed, Moon, Settings2, Sun } from 'lucide-react'
 import { memo, useCallback, useRef } from 'react'
 
 import { useTheme } from '@/hooks/use-theme'
@@ -32,6 +33,7 @@ const ExcalidrawCanvasComponent = ({
   onToolChange,
 }: ExcalidrawCanvasProps) => {
   const containerRef = useRef<HTMLDivElement>(null)
+  const navigate = useNavigate()
 
   // Get state from stores
   const { theme, toggleTheme } = useTheme()
@@ -110,6 +112,13 @@ const ExcalidrawCanvasComponent = ({
             onSelect={() => mapStore.locateUser()}
           >
             {mapStore.isLocating ? 'Locating...' : 'Go to my location'}
+          </MainMenu.Item>
+          <MainMenu.Separator />
+          <MainMenu.Item
+            icon={<Settings2 className="w-4 h-4" />}
+            onSelect={() => navigate({ to: '/settings' })}
+          >
+            Settings
           </MainMenu.Item>
           <MainMenu.Separator />
           <MainMenu.DefaultItems.Help />

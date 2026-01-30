@@ -5,21 +5,38 @@
  * Canvas view is computed from map view.
  */
 
+import type { StyleSpecification } from 'maplibre-gl'
+
 import { create } from 'zustand'
 
+import type { MapStyleId } from '@/lib/constants'
 import type { CanvasViewState, MapViewState } from '@/types'
 
-import { DEFAULT_CONFIG, TILE_SIZE } from '@/lib/constants'
+import { DEFAULT_CONFIG, MAP_STYLES, TILE_SIZE } from '@/lib/constants'
 import { lngLatToMercator, mapToCanvasView, mercatorToLngLat } from '@/lib/coordinates'
 
 // Pan speed multiplier for mouse drag
 const PAN_SPEED = 0.5
+
+// LocalStorage key for custom map styles
+const CUSTOM_STYLES_STORAGE_KEY = 'mapscalidraw-custom-styles'
+
+/** Custom map style definition */
+export interface CustomMapStyle {
+  id: string
+  name: string
+  url: string
+  attribution: string
+}
 
 interface MapState {
   // Core state
   view: MapViewState
   viewportSize: { width: number, height: number }
   isLocating: boolean
+  // Tile server state
+  activeStyleId: string
+  customStyles: CustomMapStyle[]
 }
 
 interface MapActions {
@@ -35,6 +52,37 @@ interface MapActions {
 
   // Geolocation
   locateUser: () => void
+
+  // Tile server actions
+  setActiveStyle: (styleId: string) => void
+  addCustomStyle: (style: { name: string, url: string, attribution: string }) => void
+  removeCustomStyle: (id: string) => void
+  verifyTileUrl: (url: string) => Promise<{ success: boolean, error?: string }>
+  syncStyleWithTheme: (theme: 'light' | 'dark') => void
+}
+
+// Load custom styles from localStorage
+const loadCustomStyles = (): CustomMapStyle[] => {
+  try {
+    const stored = localStorage.getItem(CUSTOM_STYLES_STORAGE_KEY)
+    if (stored) {
+      return JSON.parse(stored) as CustomMapStyle[]
+    }
+  }
+  catch (error) {
+    console.error('Failed to load custom styles from localStorage:', error)
+  }
+  return []
+}
+
+// Save custom styles to localStorage
+const saveCustomStyles = (styles: CustomMapStyle[]) => {
+  try {
+    localStorage.setItem(CUSTOM_STYLES_STORAGE_KEY, JSON.stringify(styles))
+  }
+  catch (error) {
+    console.error('Failed to save custom styles to localStorage:', error)
+  }
 }
 
 // Calculate anchor point from default config
@@ -52,6 +100,8 @@ export const useMapStore = create<MapState & MapActions>((set, get) => ({
     height: window.innerHeight,
   },
   isLocating: false,
+  activeStyleId: DEFAULT_CONFIG.defaultMapStyle,
+  customStyles: loadCustomStyles(),
 
   // Actions
   setView: view => set({ view }),
@@ -174,6 +224,61 @@ export const useMapStore = create<MapState & MapActions>((set, get) => ({
       { enableHighAccuracy: true, timeout: 10000 },
     )
   },
+
+  // Tile server actions
+  setActiveStyle: (styleId: string) => set({ activeStyleId: styleId }),
+
+  addCustomStyle: (style) => {
+    const newStyle: CustomMapStyle = {
+      id: crypto.randomUUID(),
+      name: style.name,
+      url: style.url,
+      attribution: style.attribution,
+    }
+    const { customStyles } = get()
+    const updatedStyles = [...customStyles, newStyle]
+    set({ customStyles: updatedStyles })
+    saveCustomStyles(updatedStyles)
+  },
+
+  removeCustomStyle: (id: string) => {
+    const { customStyles, activeStyleId } = get()
+    const updatedStyles = customStyles.filter(s => s.id !== id)
+    set({ customStyles: updatedStyles })
+    // If the removed style was active, reset to default
+    if (activeStyleId === id) {
+      set({ activeStyleId: DEFAULT_CONFIG.defaultMapStyle })
+    }
+    saveCustomStyles(updatedStyles)
+  },
+
+  verifyTileUrl: async (url: string) => {
+    // Replace tile template with test values (z=1, x=0, y=0 is a safe test tile)
+    const testUrl = url.replace(/\{z\}/g, '1').replace(/\{x\}/g, '0').replace(/\{y\}/g, '0')
+
+    try {
+      // Create an AbortController for timeout
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), 5000)
+
+      // Attempt to fetch with no-cors mode to avoid CORS issues during verification
+      await fetch(testUrl, {
+        mode: 'no-cors',
+        signal: controller.signal,
+      })
+
+      clearTimeout(timeoutId)
+      return { success: true }
+    }
+    catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred'
+      return { success: false, error: errorMessage }
+    }
+  },
+
+  syncStyleWithTheme: (theme: 'light' | 'dark') => {
+    set({ activeStyleId: theme })
+  },
 }))
 
 // Computed selector for canvas view state
@@ -187,4 +292,24 @@ export const useCanvasView = (): CanvasViewState => {
     DEFAULT_CONFIG.baseMapZoom,
     viewportSize,
   )
+}
+
+// Computed selector for active map style
+export const useActiveMapStyle = (): string | StyleSpecification => {
+  const activeStyleId = useMapStore(state => state.activeStyleId)
+  const customStyles = useMapStore(state => state.customStyles)
+
+  // Check custom styles first
+  const customStyle = customStyles.find(s => s.id === activeStyleId)
+  if (customStyle) {
+    return customStyle.url
+  }
+
+  // Check built-in styles
+  if (activeStyleId in MAP_STYLES) {
+    return MAP_STYLES[activeStyleId as MapStyleId].style
+  }
+
+  // Fallback to default
+  return MAP_STYLES[DEFAULT_CONFIG.defaultMapStyle].style
 }

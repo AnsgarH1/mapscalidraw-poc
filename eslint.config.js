@@ -3,7 +3,7 @@ import pluginSonarJs from 'eslint-plugin-sonarjs'
 
 export default antfu({
   react: true,
-  ignores: ['**/*.md'],
+  ignores: ['**/*.md', '**/*.gen.ts'],
 }, {
   plugins: [pluginSonarJs],
   rules: {
